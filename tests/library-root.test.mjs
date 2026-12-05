@@ -13,6 +13,7 @@ const { WorkspaceBrowser } = require('../core/workspace-browser.cjs');
 const { WorkspaceSession } = require('../core/workspace-session.cjs');
 const { ProjectCatalog } = require('../core/project-catalog.cjs');
 const { writeJSON } = require('../core/state.cjs');
+const { resolveOpenTarget } = require('../core/open-target.cjs');
 
 async function fixture(t, layout = 'default') {
   const temporary = await fs.realpath(
@@ -39,6 +40,11 @@ test('root policy admits only owned Welcome and specific cloud projects inside L
   const accepted = [
     path.join(dataDir, 'Welcome'),
     path.join(home, 'Documents/Notes'),
+    path.join(home, 'Library/Containers/com.fixture.documents/Data/Documents/Attachments'),
+    path.join(
+      home,
+      'Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/generated-user/msg/file/2026-12',
+    ),
     path.join(home, 'Library/Mobile Documents/com~apple~CloudDocs/Notes'),
     path.join(home, 'Library/CloudStorage/Dropbox/Notes'),
     path.join(home, 'Library/CloudStorage/OneDrive-Team/Research'),
@@ -71,6 +77,11 @@ test('root policy admits only owned Welcome and specific cloud projects inside L
     path.join(home, 'Library/Caches'),
     path.join(home, 'Library/Keychains'),
     path.join(home, 'Library/Containers'),
+    path.join(home, 'Library/Containers/com.fixture.documents'),
+    path.join(home, 'Library/Containers/com.fixture.documents/Data'),
+    path.join(home, 'Library/Containers/com.fixture.documents/Data/Documents'),
+    path.join(home, 'Library/Containers/com.fixture.documents/Data/Documents/.private/Keys'),
+    path.join(home, 'Library/Containers/com.fixture.documents/Data/Library/Caches'),
     dataDir,
     path.join(dataDir, 'document-index'),
     path.join(home, 'Library/Application Support/Other App/Welcome'),
@@ -115,28 +126,109 @@ function productionBootstrap(context) {
   const bootstrapEnd = main.indexOf("  handle('choose',", bootstrapStart);
   assert(start >= 0 && end > start && bootstrapStart >= 0 && bootstrapEnd > bootstrapStart);
   let bootstrap;
-  vm.runInNewContext(
-    main.slice(start, end) + main.slice(bootstrapStart, bootstrapEnd),
-    {
-      require,
-      fs,
-      path,
-      process,
-      setImmediate,
-      writeJSON,
-      pendingFile: null,
-      language: 'zh-CN',
-      drainDeferredOpens: () => {},
-      handle(name, fn) {
-        assert.equal(name, 'bootstrap');
-        bootstrap = fn;
-      },
-      ...context,
+  const scope = {
+    require,
+    fs,
+    path,
+    process,
+    setImmediate,
+    writeJSON,
+    resolveOpenTarget,
+    requestPathAccess: async () => {
+      throw Error('Unexpected permission prompt in generated readable fixture.');
     },
-    { filename: 'electron/main.cjs:bootstrap-regression' },
-  );
+    send: () => {},
+    openRequestsReady: false,
+    pendingFile: null,
+    language: 'zh-CN',
+    drainDeferredOpens: () => {},
+    handle(name, fn) {
+      assert.equal(name, 'bootstrap');
+      bootstrap = fn;
+    },
+    ...context,
+  };
+  vm.runInNewContext(main.slice(start, end) + main.slice(bootstrapStart, bootstrapEnd), scope, {
+    filename: 'electron/main.cjs:bootstrap-regression',
+  });
+  bootstrap.queueFile = (file) => {
+    scope.pendingFile = file;
+  };
+  bootstrap.pendingFile = () => scope.pendingFile;
   return bootstrap;
 }
+
+test('production bootstrap admits a selected WeChat document before reading it and keeps later requests separate', async (t) => {
+  const { temporary, home, dataDir, library } = await fixture(t);
+  const root = path.join(
+    home,
+    'Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/fixture/msg/file/2026-12',
+  );
+  const nextRoot = path.join(home, 'Documents/Other');
+  await fs.mkdir(root, { recursive: true });
+  await fs.mkdir(nextRoot, { recursive: true });
+  const file = path.join(root, '整改复核_反馈.md'),
+    nextFile = path.join(nextRoot, 'Next.md');
+  const content = '# Generated external document\n\nFixture only.\n';
+  await fs.writeFile(file, content);
+  await fs.writeFile(nextFile, '# Next fixture\n');
+  const browser = new WorkspaceBrowser(),
+    workspaceSession = new WorkspaceSession(browser),
+    workspaces = new Workspaces(dataDir);
+  t.after(async () => {
+    await workspaceSession.close();
+    await workspaces.close();
+  });
+  const configuration = {};
+  const bootstrap = productionBootstrap({
+    library,
+    workspaces,
+    workspaceSession,
+    configuration,
+    pendingFile: file,
+    app: { getPath: () => dataDir, getAppPath: () => path.join(temporary, 'unused-examples') },
+  });
+  const list = workspaceSession.list.bind(workspaceSession);
+  workspaceSession.list = async (...args) => {
+    bootstrap.queueFile(nextFile);
+    return list(...args);
+  };
+  const opened = await bootstrap();
+  assert.equal(opened.root, root);
+  assert.equal(opened.initial, file);
+  assert.equal(bootstrap.pendingFile(), nextFile);
+  assert.equal(
+    (await (await workspaces.forPath(opened.initial)).store.read(opened.initial)).content,
+    content,
+  );
+  assert.equal((await library.state()).projects.length, 1);
+  assert.equal((await library.state()).projects[0].root, root);
+  assert.equal(await fs.readFile(file, 'utf8'), content);
+});
+
+test('canceling native access during bootstrap keeps the previously configured project', async (t) => {
+  const { home, dataDir, library } = await fixture(t);
+  const root = path.join(home, 'Documents/Existing');
+  await fs.mkdir(root, { recursive: true });
+  const workspaceSession = new WorkspaceSession(new WorkspaceBrowser()),
+    workspaces = new Workspaces(dataDir);
+  t.after(async () => {
+    await workspaceSession.close();
+    await workspaces.close();
+  });
+  const bootstrap = productionBootstrap({
+    library,
+    workspaceSession,
+    workspaces,
+    configuration: { root },
+    pendingFile: '/generated/permission-denied.md',
+    resolveOpenTarget: async () => null,
+    app: { getPath: () => dataDir },
+  });
+  const opened = await bootstrap();
+  assert.equal(opened.root, root);
+  assert.equal(opened.initial, null);
+});
 
 for (const language of ['zh-CN', 'en'])
   for (const layout of ['default', 'custom-library', 'custom-outside']) {

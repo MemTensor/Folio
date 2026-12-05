@@ -1,3 +1,6 @@
+const { LargeTextReader, openTextDocument } = require('../core/large-text.cjs');
+const largeText = new LargeTextReader();
+const { supportedText: markdown, TEXT_EXTENSIONS } = require('../core/text-formats.cjs');
 const {
   app,
   BrowserWindow,
@@ -16,13 +19,14 @@ const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
-const { FileStore, within, markdown } = require('../core/file-store.cjs');
+const { FileStore, within } = require('../core/file-store.cjs');
 const { WorkspaceBrowser } = require('../core/workspace-browser.cjs');
 const { WorkspaceSession } = require('../core/workspace-session.cjs');
 const { DocumentCatalog } = require('../core/document-catalog.cjs');
 const { embedLocalImages } = require('../core/export-assets.cjs');
 const { exportDocx } = require('../core/docx.cjs');
 const { Workspaces } = require('../core/workspaces.cjs');
+const { resolveOpenTarget } = require('../core/open-target.cjs');
 const { OperationGroup } = require('../core/operation-group.cjs');
 const documentOperations = new OperationGroup();
 const documentSearch = new (require('../core/document-search.cjs').DocumentSearch)();
@@ -104,17 +108,23 @@ app.on('second-instance', (_e, args) => {
   win?.focus();
 });
 const deferredOpens = [];
+const requestedRoots = new Map();
+let openRequestsReady = false;
 function requestOpen(file) {
   // `workspaces` exists well before the window does, and send() is a no-op with
   // no window, so an open request that arrives while init() is still running
   // used to vanish. Queue until there is somewhere to deliver it.
-  if (win && workspaces) void openPath(file);
+  if (win && workspaces && openRequestsReady) void openPath(file);
   else if (pendingFile === undefined || pendingFile === null) pendingFile = file;
   else if (deferredOpens.length < 32) deferredOpens.push(file);
 }
 function drainDeferredOpens() {
-  if (!win || !workspaces) return;
+  if (!win || !workspaces || !openRequestsReady) return;
   const queued = deferredOpens.splice(0, deferredOpens.length);
+  if (pendingFile) {
+    queued.unshift(pendingFile);
+    pendingFile = null;
+  }
   for (const file of queued) void openPath(file);
 }
 app.on('open-file', (event, file) => {
@@ -160,7 +170,7 @@ function refreshObservedDocument({ root, path: p }) {
             if (!workspaceSession.documents.has(p)) return;
             try {
               const { store, knowledge } = workspaces.current(root);
-              const file = { ...(await store.read(p)), workspaceRoot: root };
+              const file = { ...(await openTextDocument(store, p)), workspaceRoot: root };
               await observeDocument(knowledge, file);
               if (workspaceSession.documents.has(p)) send('file-changed', { path: p, file });
             } catch (e) {
@@ -177,6 +187,7 @@ function refreshObservedDocument({ root, path: p }) {
   );
 }
 async function observeDocument(knowledge, file) {
+  if (file.large) return;
   reportHistoryBudget(file);
   try {
     await knowledge.observe(file);
@@ -190,19 +201,32 @@ async function openPath(file) {
     return;
   }
   try {
-    const absolute = await fs.realpath(file);
-    const stat = await fs.stat(absolute);
-    if (stat.isDirectory()) {
-      send('open-request', { root: absolute });
-      return;
-    }
-    send('open-request', {
-      root: (await library.rootFor(absolute)) || path.dirname(absolute),
-      path: absolute,
-    });
+    const target = await resolveOpenTarget(file, { library, requestAccess: requestPathAccess });
+    if (!target) return;
+    if (requestedRoots.size >= 32 && !requestedRoots.has(target.root))
+      requestedRoots.delete(requestedRoots.keys().next().value);
+    requestedRoots.set(target.root, Math.min(32, (requestedRoots.get(target.root) || 0) + 1));
+    send('open-request', target);
   } catch (e) {
     send('notice', e.message);
   }
+}
+async function requestPathAccess(file, { directory }) {
+  if (process.platform !== 'darwin')
+    throw Object.assign(Error('无法访问此路径，请检查文件权限。'), { code: 'EACCES' });
+  const result = await dialog.showOpenDialog(win, {
+    title: translateUI('允许访问文档'),
+    message: translateUI(
+      '请重新选择要打开的文档或文件夹，向 macOS 授予访问权限。取消会保留当前文档。',
+    ),
+    buttonLabel: translateUI('允许打开'),
+    defaultPath: file,
+    properties: [directory ? 'openDirectory' : 'openFile'],
+    ...(directory
+      ? {}
+      : { filters: [{ name: 'Text documents', extensions: [...TEXT_EXTENSIONS] }] }),
+  });
+  return result.canceled ? null : result.filePaths[0] || null;
 }
 function handle(name, fn) {
   ipcMain.handle(name, async (event, ...args) => {
@@ -374,9 +398,25 @@ async function init() {
     callback(false),
   );
   handle('bootstrap', async () => {
+    // Snapshot the OS request before any await. A later open-file event belongs
+    // to the deferred queue, never to an already chosen startup project.
+    const startupFile = pendingFile;
+    pendingFile = null;
+    let initial = null;
     let root = configuration.root;
-    if (pendingFile) {
-      root = (await library.rootFor(pendingFile)) || path.dirname(pendingFile);
+    if (startupFile) {
+      try {
+        const target = await resolveOpenTarget(startupFile, {
+          library,
+          requestAccess: requestPathAccess,
+        });
+        if (target) {
+          root = target.root;
+          initial = target.path || null;
+        }
+      } catch (error) {
+        send('notice', error.message);
+      }
     }
     if (
       !root ||
@@ -423,8 +463,7 @@ async function init() {
         });
     }
     const info = await watchRoot(root);
-    const initial = pendingFile;
-    pendingFile = null;
+    openRequestsReady = true;
     // The renderer is listening now, so anything that queued during startup can
     // be delivered.
     setImmediate(drainDeferredOpens);
@@ -436,24 +475,26 @@ async function init() {
       filters:
         kind === 'folder'
           ? undefined
-          : [{ name: 'Markdown', extensions: ['md', 'markdown', 'mdown', 'txt', 'qmd', 'rmd'] }],
+          : [{ name: 'Text documents', extensions: [...TEXT_EXTENSIONS] }],
     });
     if (res.canceled) return null;
-    const selected = res.filePaths[0],
-      root =
-        kind === 'folder' ? selected : (await library.rootFor(selected)) || path.dirname(selected);
+    const target = await resolveOpenTarget(res.filePaths[0], {
+      library,
+      requestAccess: requestPathAccess,
+    });
+    if (!target) return null;
     return {
-      ...(await watchRoot(root)),
-      initial: kind === 'folder' ? null : selected,
+      ...(await watchRoot(target.root)),
+      initial: target.path || null,
       autoOpen: kind !== 'folder',
     };
   });
   // Only OS-originated open requests may switch to a path supplied by a renderer.
-  let requestedRoot = null;
-  app.on('folio-open-root', (_e, root) => (requestedRoot = root));
   handle('accept-open', async (root) => {
-    if (root !== requestedRoot) throw Error('请使用文件选择窗口打开项目。');
-    requestedRoot = null;
+    const count = requestedRoots.get(root) || 0;
+    if (!count) throw Error('请使用文件选择窗口打开项目。');
+    if (count === 1) requestedRoots.delete(root);
+    else requestedRoots.set(root, count - 1);
     return watchRoot(root);
   });
   handle('context-menu', async (input) => {
@@ -466,19 +507,6 @@ async function init() {
     }
     return popupContext(Menu, win, input, translateUI);
   });
-  const oldOpenPath = openPath;
-  openPath = async (file) => {
-    try {
-      const real = await fs.realpath(file),
-        stat = await fs.stat(real);
-      requestedRoot = stat.isDirectory()
-        ? real
-        : (await library.rootFor(real)) || path.dirname(real);
-      await oldOpenPath(file);
-    } catch (e) {
-      send('notice', e.message);
-    }
-  };
   handle('activate-workspace', async (root) => {
     workspaces.current(root);
     return watchRoot(root);
@@ -561,9 +589,17 @@ async function init() {
     await workspaceSession
       .openDocument(store.root, safe)
       .catch((e) => send('notice', translateUI(e.message)));
-    const file = { ...(await store.read(safe)), workspaceRoot: store.root };
+    const file = { ...(await openTextDocument(store, safe)), workspaceRoot: store.root };
     await observeDocument(knowledge, file);
     return file;
+  });
+  handle('large-text-read', async (input) => {
+    const { store } = await workspaces.forPath(input?.path);
+    return largeText.read(store, input);
+  });
+  handle('large-text-cancel', (id) => {
+    if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) throw Error('数据读取请求无效。');
+    largeText.cancel(id);
   });
   handle('document-opened', async (p) => {
     try {
@@ -695,9 +731,9 @@ async function init() {
   handle('rename', async (p, name) => {
     const { store, knowledge } = await workspaces.forPath(p);
     p = await store.safe(p);
-    if (!markdown(p)) throw Error('只能重命名 Markdown 或文本文件。');
+    if (!markdown(p)) throw Error('只能重命名支持的文本文件。');
     if (typeof name !== 'string' || name.includes('/') || name.includes('\\') || !markdown(name))
-      throw Error('请输入有效的 Markdown 文件名。');
+      throw Error('请输入支持的文本文件名。');
     const dest = await store.safe(path.join(path.dirname(p), name), true);
     if (p === dest) return store.read(p);
     const renamed = await store.rename(p, dest);
@@ -711,7 +747,7 @@ async function init() {
   handle('trash', async (p) => {
     const { store } = await workspaces.forPath(p);
     p = await store.safe(p);
-    if (!markdown(p)) throw Error('只能把 Markdown 或文本文件移入回收站。');
+    if (!markdown(p)) throw Error('只能把支持的文本文件移入回收站。');
     return store.exclusive(p, async (target) => {
       if (!(await fs.stat(target)).isFile()) throw Error('只能把单个文件移入回收站。');
       await store.remember(await store.snapshot(target), 'before-trash');
@@ -733,13 +769,13 @@ async function init() {
     const doc = await store.safe(document);
     const [pathname, anchor] = href.split('#');
     const p = await store.safe(path.resolve(path.dirname(doc), decodeURIComponent(pathname)));
-    if (!markdown(p)) throw Error('此链接不是 Markdown 文档。');
+    if (!markdown(p)) throw Error('此链接不是支持的文本文件。');
     return { file: await store.read(p), anchor: anchor ? decodeURIComponent(anchor) : null };
   });
   handle('save-as', async ({ path: p, content, eol, bom }) => {
     const res = await dialog.showSaveDialog(win, {
       defaultPath: p,
-      filters: [{ name: 'Markdown', extensions: ['md'] }],
+      filters: [{ name: 'Text documents', extensions: [...TEXT_EXTENSIONS] }],
     });
     if (res.canceled) return null;
     // Saving outside the current workspace is allowed only by the native save dialog.
@@ -923,6 +959,10 @@ function createWindow() {
     if (url !== win.webContents.getURL()) event.preventDefault();
   });
   win.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) {
+      openRequestsReady = false;
+      requestedRoots.clear();
+    }
     if (isMainFrame && !updateQuitAuthorized) {
       rendererGeneration++;
       agent?.releasePanels();
@@ -1110,6 +1150,7 @@ require('./shutdown.cjs').installShutdown(
   async () => {
     const requests = documentOperations.close();
     documentSearch.close();
+    await largeText.close();
     for (const timer of treeTimers.values()) clearTimeout(timer);
     for (const timer of documentTimers.values()) clearTimeout(timer);
     // Readers cancel independently; document replacements finish or roll back

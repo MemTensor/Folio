@@ -1,3 +1,4 @@
+const { supportedText } = require('./text-formats.cjs');
 const path = require('node:path');
 const { DEPENDENCY_DIRECTORIES } = require('./ignored-directories.cjs');
 const PREFERRED = new Set([
@@ -37,13 +38,13 @@ function category(name) {
   if (archive(name)) return 'archive';
   return PREFERRED.has(lower) ? 'preferred' : 'ordinary';
 }
-function documentAllowed(relative, includeArchives) {
+function documentAllowed(relative, includeArchives, accepts = markdown) {
   const parts = relative.split('/');
   const name = parts.pop();
   return (
     name &&
     !name.startsWith('.') &&
-    markdown(name) &&
+    accepts(name) &&
     parts.every(
       (part) => category(part) !== 'skip' && (includeArchives || category(part) !== 'archive'),
     )
@@ -53,4 +54,14 @@ function within(root, target) {
   const relative = path.relative(root, target);
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
 }
-module.exports = { PREFERRED, category, markdown, within, documentAllowed };
+const browsableDocumentAllowed = (relative, includeArchives) =>
+  documentAllowed(relative, includeArchives, supportedText);
+module.exports = {
+  PREFERRED,
+  category,
+  markdown,
+  supportedText,
+  within,
+  documentAllowed,
+  browsableDocumentAllowed,
+};

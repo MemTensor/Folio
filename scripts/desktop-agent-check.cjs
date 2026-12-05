@@ -17,7 +17,7 @@ async function verifyAgentPanel(window, original, capturePath, language, fixture
   const en = language === 'en';
   const labels = {
     open: en ? 'Document assistant' : 'Agent 文档助手',
-    connect: en ? 'Connect Codex' : '连接 Codex',
+    connect: en ? 'Continue with ChatGPT' : '使用 ChatGPT 登录',
     send: en ? 'Send to agent' : '发送给 Agent',
     view: en ? 'Review changes' : '查看修改',
     accept: en ? 'Accept changes' : '接受修改',
@@ -613,6 +613,55 @@ async function verifyAgentPanel(window, original, capturePath, language, fixture
       document.documentElement.dataset.theme = 'light';
     });
   }
+  await fixtures.enableDirect();
+  await wait(() => !!document.querySelector('.chatgpt-plan-dialog[open]'));
+  assert(
+    await evaluate(() =>
+      document
+        .querySelector('.chatgpt-plan-notice')
+        .textContent.includes(
+          document.documentElement.lang === 'en' ? 'ChatGPT plan' : 'ChatGPT 订阅额度',
+        ),
+    ),
+  );
+  await evaluate(() => document.querySelector('.chatgpt-plan-notice .primary').click());
+  await wait(() => !document.querySelector('.chatgpt-plan-dialog'));
+  assert.equal(await evaluate(() => localStorage.getItem('folio-chatgpt-plan-explained')), '1');
+  assert(await evaluate(() => !!document.querySelector('.agent-plan-usage')));
+  await draft('GENERATED_CATALOG_RETRY_DRAFT');
+  fixtures.catalogFailure();
+  await wait(() => !!document.querySelector('.agent-connection-note'));
+  assert.equal(await evaluate(() => !!document.querySelector('.agent-connect-card')), false);
+  await clickLabel(en ? 'Retry connection' : '重试连接');
+  await wait(() => !document.querySelector('.agent-connection-note'));
+  assert.equal(await evaluate(() => !!document.querySelector('.agent-settings')), false);
+  assert.equal(
+    await evaluate(() => document.querySelector('.agent-composer textarea').value),
+    'GENERATED_CATALOG_RETRY_DRAFT',
+  );
+  await clickLabel(en ? 'Agent settings' : 'Agent 设置');
+  await wait(() => !!document.querySelector('.agent-account-picker select'));
+  await evaluate(() => {
+    const select = document.querySelector('.agent-account-picker select');
+    select.value = 'generated-account-2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await wait(
+    () => document.querySelector('.agent-account-picker select')?.value === 'generated-account-2',
+  );
+  await wait(() => !document.querySelector('.agent-account-picker select')?.disabled);
+  await settingsButton(en ? 'Manage usage' : '管理额度');
+  await settingsButton(en ? 'Sign out of ChatGPT' : '退出 ChatGPT');
+  await wait(() =>
+    [...document.querySelectorAll('.agent-settings button')].some(
+      (button) =>
+        button.textContent.trim() ===
+        (document.documentElement.lang === 'en' ? 'Remove account record' : '移除账号记录'),
+    ),
+  );
+  await settingsButton(en ? 'Remove account record' : '移除账号记录');
+  await wait(() => document.querySelectorAll('.agent-account-picker select option').length === 2);
+  await evaluate(() => document.querySelector('.modal-heading .icon-button').click());
   return {
     reviewBeforeApply: true,
     accepted: true,
@@ -636,6 +685,10 @@ async function verifyAgentPanel(window, original, capturePath, language, fixture
     apiFailureFocus: true,
     delayedLoginReturn: true,
     referenceSourcesDisplayedAndOpened: true,
+    directChatGPTSettings: true,
+    oneTimePlanConfirmation: true,
+    accountSwitchAndSignOut: true,
+    catalogRetryPreservesDraftAndAccount: true,
   };
 }
 module.exports = { verifyAgentPanel };

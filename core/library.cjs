@@ -1,7 +1,8 @@
+const { supportedText } = require('./text-formats.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
-const { FileStore, within, markdown } = require('./file-store.cjs');
+const { FileStore, within } = require('./file-store.cjs');
 const { readRecoverableJSON, writeRecoverableJSON, withLock, digest } = require('./state.cjs');
 const { DocumentIndex } = require('./document-index.cjs');
 const { allowedLibraryRoot } = require('./library-root.cjs');
@@ -173,7 +174,7 @@ class DocumentLibrary {
   }
   async locate(file) {
     const p = await fs.realpath(file);
-    if (!markdown(p)) throw Error('请选择 Markdown 或文本文件。');
+    if (!supportedText(p)) throw Error('请选择支持的文本文件。');
     const root = await this.rootFor(p);
     if (!root) throw Error('此文件不属于已打开过的项目。');
     const store = new FileStore(this.dataDir);

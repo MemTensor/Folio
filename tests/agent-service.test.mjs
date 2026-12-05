@@ -126,6 +126,50 @@ test('an authenticated background connection stays warm without panel owners, po
   assert.equal(client.started, false);
 });
 
+test('catalog failure retains the signed-in account and a retry loads models without another login', async (t) => {
+  const { service, client } = await fixture(t);
+  const request = client.request;
+  let unavailable = true;
+  client.request = async (method, params) => {
+    if (method === 'model/list' && unavailable)
+      throw Object.assign(Error('ChatGPT 模型列表过大，暂时无法加载。请稍后重试。'), {
+        code: 'AGENT_CATALOG',
+        public: true,
+      });
+    return request(method, params);
+  };
+  const failed = await service.connect();
+  assert.equal(failed.phase, 'error');
+  assert.equal(failed.account.email, client.account.email);
+  assert.equal(failed.models.length, 0);
+  assert.equal(service.connecting, null);
+  unavailable = false;
+  assert.equal((await service.connect()).phase, 'ready');
+  assert(!client.calls.some((call) => call.method === 'account/login/start'));
+});
+
+test('catalog failure immediately after login preserves identity and leaves the connecting phase', async (t) => {
+  const { service, client } = await fixture(t);
+  client.account = null;
+  await service.connect();
+  await service.login();
+  const request = client.request;
+  client.request = async (method, params) => {
+    if (method === 'model/list')
+      throw Object.assign(Error('Generated catalog outage'), { public: true });
+    return request(method, params);
+  };
+  client.account = { type: 'chatgpt', email: 'fixture@example.invalid', planType: 'plus' };
+  client.emit('notification', 'account/login/completed', {
+    loginId: 'login-fixture',
+    success: true,
+  });
+  await until(() => service.status().phase === 'error');
+  assert.equal(service.status().account.email, client.account.email);
+  assert.equal(service.loginId, null);
+  assert.equal(service.loginURL, null);
+});
+
 test('opening a panel is local-only; subscription login uses the official browser flow', async (t) => {
   const { service, client, input, urls } = await fixture(t);
   await service.session(input.root);

@@ -546,7 +546,7 @@ export function AgentPanel({
                     ? t('重新连接')
                     : connection.provider === 'api'
                       ? t('连接 API')
-                      : t('连接 Codex')}
+                      : t('使用 ChatGPT 登录')}
             </button>
           )}
           <button
@@ -605,6 +605,12 @@ export function AgentPanel({
       {established && connection.phase === 'error' && connection.message && (
         <div className="agent-connection-note" role="status">
           <span>{t(connection.message)}</span>
+          <button
+            disabled={busy}
+            onClick={() => void operation(async () => setConnection(await bridge.agentConnect()))}
+          >
+            {t('重试连接')}
+          </button>
           <button
             onClick={() =>
               openSettings(
@@ -685,7 +691,7 @@ export function AgentPanel({
                 ) : (
                   <>
                     <Sparkle size={13} />
-                    {message.provider === 'api' ? message.model || t('API 助手') : 'Codex'}
+                    {message.provider === 'api' ? message.model || t('API 助手') : 'ChatGPT'}
                   </>
                 )}
                 {message.role === 'user' && (
@@ -1066,7 +1072,7 @@ export function AgentPanel({
               } catch {}
             }}
           >
-            {!connection.models.length && <option value="">Codex</option>}
+            {!connection.models.length && <option value="">ChatGPT</option>}
             {connection.models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
@@ -1102,6 +1108,14 @@ export function AgentPanel({
           )}
           <span>{t('修改先审阅，再应用')}</span>
         </div>
+        {connection.provider === 'chatgpt' && ready && (
+          <div className="agent-plan-usage">
+            <span>{t('使用 ChatGPT 订阅额度')}</span>
+            <button onClick={() => void operation(() => bridge.agentManageUsage())}>
+              {t('管理额度')}
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );

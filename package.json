@@ -1,7 +1,7 @@
 {
   "name": "folio-markdown",
   "productName": "Folio",
-  "version": "0.5.0-beta.25",
+  "version": "0.5.0-beta.26",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
@@ -18,7 +18,7 @@
     "start": "electron .",
     "build": "tsc -b && vite build && node scripts/build-cli.mjs && node scripts/build-updater.mjs && node scripts/collect-licenses.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "npm run format:check && npm run test && npm run build && node scripts/verify-cli.mjs && node scripts/verify-desktop.mjs --scenario all --language en && node scripts/verify-heading.mjs && node scripts/verify-editor-regressions.mjs && node scripts/verify-updater.mjs && node scripts/verify-shutdown.mjs",
+    "check": "npm run format:check && npm run test && npm run build && node scripts/verify-cli.mjs && node scripts/verify-desktop.mjs --scenario all --language en && node scripts/verify-external-open.mjs && node scripts/verify-heading.mjs && node scripts/verify-editor-regressions.mjs && node scripts/verify-updater.mjs && node scripts/verify-shutdown.mjs",
     "pack": "npm run build && node scripts/package.mjs --dir && node scripts/verify-package.mjs",
     "verify:package": "node scripts/verify-package.mjs",
     "dist": "npm run build && node scripts/package.mjs && node scripts/verify-package.mjs",
@@ -73,7 +73,9 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "typescript": "^5.9.2",
-    "vite": "^7.1.0"
+    "vite": "^7.1.0",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/legacy-modes": "^6.5.4"
   },
   "build": {
     "electronFuses": {
@@ -134,6 +136,26 @@
           "txt"
         ],
         "name": "Markdown document",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "json",
+          "jsonl",
+          "ndjson",
+          "csv",
+          "tsv",
+          "log"
+        ],
+        "name": "Text data document",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "tex",
+          "ltx"
+        ],
+        "name": "LaTeX document",
         "role": "Editor"
       }
     ],

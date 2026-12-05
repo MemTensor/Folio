@@ -6,7 +6,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 const { isDependencyDirectory } = require('./ignored-directories.cjs');
 const limits = workerData.limits;
 const visible = (name) => !!name && !name.startsWith('.') && !isDependencyDirectory(name);
-const markdown = (name) => /\.(md|markdown|mdown|mkd|txt|mdx|qmd|rmd)$/i.test(name);
+const { supportedText: markdown } = require('./text-formats.cjs');
 const within = (root, target) => {
   const relative = path.relative(root, target);
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);

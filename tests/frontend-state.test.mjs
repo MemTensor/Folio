@@ -28,6 +28,49 @@ const file = {
 };
 const document = () => ({ file: { ...file }, content: file.content, revision: 0 });
 const options = { reviewExternal: false, richEditing: false };
+test('large-file metadata never becomes an empty remote edit or overwrites a human draft', () => {
+  const large = {
+    ...file,
+    content: '',
+    hash: 'large-version',
+    large: { version: 'large-version', size: 5 * 1024 ** 3 },
+  };
+  const human = { ...document(), content: 'unsaved human draft' };
+  const blocked = receiveExternal(
+    human,
+    { path: file.path, file: large },
+    { ...options, reviewExternal: true },
+  );
+  assert.equal(blocked.kind, 'error');
+  assert.equal(blocked.doc, human);
+  assert.equal(blocked.doc.pending, undefined);
+  const clean = receiveExternal(
+    document(),
+    { path: file.path, file: large },
+    { ...options, reviewExternal: true },
+  );
+  assert.equal(clean.kind, 'replace');
+  assert.equal(clean.doc.file.large.size, 5 * 1024 ** 3);
+  assert.equal(clean.doc.review, undefined);
+  const growing = receiveExternal(
+    clean.doc,
+    { path: file.path, file: { ...large, hash: 'new-version' } },
+    options,
+  );
+  assert.equal(growing.kind, 'error');
+  assert.equal(
+    growing.doc.file.hash,
+    'large-version',
+    'Keep the current range until explicit refresh.',
+  );
+  const smaller = receiveExternal(
+    clean.doc,
+    { path: file.path, file: { ...file, hash: 'small-version' } },
+    { ...options, reviewExternal: true },
+  );
+  assert.equal(smaller.kind, 'replace');
+  assert.equal(smaller.doc.content, 'disk version');
+});
 const md = new MarkdownIt({ html: true }).use(tasks, { enabled: true, label: true });
 md.core.ruler.after('github-task-lists', 'folio-task-markers', annotateTaskMarkers);
 const markers = (content) =>

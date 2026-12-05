@@ -53,6 +53,32 @@ const path = require('node:path');
   const catalog = new DocumentCatalog(path.join(temporary, 'catalog-state'));
   session = new WorkspaceSession(browser, { onDocument: (file) => change?.(file) });
   try {
+    const { resolveOpenTarget } = require(
+      path.join(
+        bundle,
+        (process.platform === 'win32' ? 'resources/app.asar' : 'Contents/Resources/app.asar') +
+          '/core/open-target.cjs',
+      ),
+    );
+    const externalFixture = path.join(temporary, 'external-fixture');
+    const home = path.join(externalFixture, 'generated-home');
+    const attachmentRoot = path.join(
+      home,
+      'Library/Containers/com.generated.documents/Data/Documents/Attachments',
+    );
+    const attachment = path.join(attachmentRoot, 'Generated.md');
+    await fs.mkdir(attachmentRoot, { recursive: true });
+    await fs.writeFile(attachment, '# Packaged external-open fixture\n');
+    const externalLibrary = new DocumentLibrary(path.join(externalFixture, 'state'), { home });
+    try {
+      const opened = await resolveOpenTarget(attachment, { library: externalLibrary });
+      assert.equal(opened.root, attachmentRoot);
+      assert.equal(opened.path, attachment);
+      assert.equal(externalLibrary.allowsRoot(path.join(home, 'Library/Containers')), false);
+    } finally {
+      await externalLibrary.close();
+      await fs.rm(externalFixture, { recursive: true, force: true });
+    }
     await fs.mkdir(path.join(temporary, 'mirror'));
     await fs.writeFile(path.join(temporary, 'Open.md'), '# generated fixture\n');
     await fs.writeFile(path.join(temporary, 'Unopened.md'), '# generated fixture\n');

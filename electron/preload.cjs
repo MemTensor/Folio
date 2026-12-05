@@ -10,6 +10,8 @@ const subscribe = (name) => (callback) => {
 };
 contextBridge.exposeInMainWorld('folio', {
   desktop: true,
+  readLargeText: invoke('large-text-read'),
+  cancelLargeText: invoke('large-text-cancel'),
   contextMenu: invoke('context-menu'),
   copyText: invoke('clipboard-write'),
   copyContent: invoke('clipboard-write-content'),
@@ -24,6 +26,10 @@ contextBridge.exposeInMainWorld('folio', {
   agentConnect: invoke('agent-connect'),
   agentAcquire: invoke('agent-acquire'),
   agentLogin: invoke('agent-login'),
+  agentSelectAccount: invoke('agent-select-account'),
+  agentSignOut: invoke('agent-sign-out'),
+  agentManageUsage: invoke('agent-manage-usage'),
+  agentForgetAccount: invoke('agent-forget-account'),
   agentCancelLogin: invoke('agent-login-cancel'),
   agentDisconnect: invoke('agent-disconnect'),
   agentRelease: invoke('agent-release'),

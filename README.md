@@ -21,11 +21,11 @@ Plans, experiment notes and technical proposals may come from you, Claude Code, 
 | Platform | Download | Installation |
 | --- | --- | --- |
 | Windows x64 · experimental beta.25 | [Download installer (.exe)](https://github.com/MemTensor/Folio/releases/download/v0.5.0-beta.25/Folio-0.5.0-beta.25-windows-x64-setup.exe) | Run the installer, choose a directory and follow the wizard. |
-| macOS Apple Silicon · beta.24 | [Download app (.zip)](https://github.com/MemTensor/Folio/releases/download/v0.5.0-beta.25/Folio-0.5.0-beta.24-arm64-mac.zip) | Unzip and move `Folio.app` to Applications. |
+| macOS Apple Silicon · beta.26 | [Download app (.zip)](https://github.com/MemTensor/Folio/releases/download/v0.5.0-beta.26/Folio-0.5.0-beta.26-arm64-mac.zip) | Unzip and move `Folio.app` to Applications. |
 
 [Release notes](CHANGELOG.md) · [Latest downloads](https://github.com/MemTensor/Folio/releases/latest)
 
-**Windows is an early test version.** Compatibility testing is still in progress, and Windows may show an unknown-publisher warning during installation. The macOS download is the existing beta.24 app; Mac users do not need to reinstall it for this release.
+**Windows is an early test version.** Compatibility testing is still in progress, and Windows may show an unknown-publisher warning during installation. The macOS beta.26 app includes structured data views, lightweight LaTeX previews, direct ChatGPT authorization, and fixes for model discovery and external document opening.
 
 1. **Open a document or project:** open a `.md` file or choose a project folder. Pin projects you use often.
 2. **Read and write:** switch between writing, source and reading views; open dedicated equation, diagram and table editors when needed.
@@ -42,6 +42,7 @@ The interface supports Simplified Chinese and English. Open categorized settings
 | Find a document | Recent documents, pinned projects and cross-project search; project names and paths distinguish same-name files |
 | Browse a project | A document list with filtering and sorting; switch to the folder view when you need the directory structure |
 | Read and write | Writing, source and reading views in one editor; outlines, themes, focus and typewriter modes |
+| Inspect text data | Browse JSON structures, JSONL / NDJSON records and CSV / TSV tables; search fields and values, inspect nested records and edit the original source |
 | Work with technical content | Preview and edit LaTeX equations, Mermaid diagrams, images and Markdown tables; export PDF, HTML or Word |
 | Resume your work | Restore tab order and the active document on startup, close all tabs, or choose each time you quit |
 | Edit alongside other tools | Receive file changes, retain unsaved drafts, compare both versions and review or merge edits |
@@ -50,6 +51,20 @@ The interface supports Simplified Chinese and English. Open categorized settings
 ### Equations, diagrams and tables
 
 Preview inline and display LaTeX, matrices, aligned equations, chemistry notation and Mermaid diagrams, then open their editors to make changes. Tables support row and column editing, alignment and spreadsheet paste. Local images keep relative paths. See the [technical content examples](examples/公式、图与表.md).
+
+### JSON and text data
+
+Open `.json`, `.jsonl`, `.ndjson`, `.csv`, `.tsv`, `.txt` and `.log` alongside Markdown. Browse collapsible JSON fields, read conversation and step-based records as expandable cards, page through records, search keys and values, or inspect a table cell's full record. JSONL keeps valid records visible when another line is invalid. CSV / TSV use the first row as headers; values remain text.
+
+Choose **Pretty source** for an indented, read-only code view with line numbers and collapsible objects or arrays. JSONL keeps each original record separate and uses its source line number in the gutter. Expand or collapse individual sections or all sections at once. This view preserves number literals, duplicate keys and string escapes without formatting the file on disk.
+
+Switch to **Source** to edit, then return to **Preview**. Previews preserve number precision, duplicate JSON fields and the original file; saving uses the same conflict protection and history as documents. Structured previews support up to 4 million characters, 100,000 nodes and 64 nesting levels; JSONL shows up to 10,000 records. Tables show 50 rows per page and up to 20 columns, with remaining fields available in record details. Editing is limited to 16 MB. Larger data and text files open in an on-demand, read-only viewer. For files larger than 16 MB, each page reads at most 256 KiB and 50 physical lines, with byte-offset seeking. Complete JSONL ranges retain structured views; incomplete records and other large text formats use a labelled source fragment. Literal, case-sensitive search advances in 8 MiB chunks only after you start it, reports progress and can be canceled. A search pauses after five minutes and can resume. Opening a large file does not load, hash or index its whole body; line numbers refer to the displayed range. Export, publishing and project iCloud sync currently apply to Markdown.
+
+### LaTeX documents
+
+Open `.tex` and `.ltx` with source editing and a lightweight reading preview. Common headings, paragraphs, emphasis, lists, equations and simple `tabular` tables are displayed as document content. Select a paragraph’s source button to edit its original line; text selection and copying remain available in the preview. Unsupported syntax stays visible as source. References display their keys without bibliography resolution.
+
+This preview does not compile PDF, execute TeX, load packages, expand document macros or follow `\input` / `\include`. Local image references use the document’s project boundary; remote images follow your image setting. Parsing runs in a cancellable worker, with bounded document size and complexity. Source saving retains the file’s encoding, line endings and version checks.
 
 ### Save, review and recover
 
@@ -77,12 +92,12 @@ Choose the model and reasoning effort in the panel. Agent tools provide document
 
 | Connection | Setup |
 | --- | --- |
-| ChatGPT subscription | Install [Codex CLI](https://learn.chatgpt.com/docs/cli), connect in Agent settings and complete official sign-in using your account's Codex access |
+| ChatGPT subscription | Choose **Continue with ChatGPT** in Agent settings and authorize Folio in your browser; eligible accounts use their plan through the official Responses API, without a CLI or API key |
 | OpenAI-compatible API | Enter the service URL, your API Key and model name; enable image input only for a model that supports it |
 
 **Use a compatible API** opens API configuration directly. Known authentication and address errors can take you to the relevant field. When you enter settings from a document, saving or completing sign-in returns you to the same conversation with your unsent instruction and cursor selection intact. Entering from application settings returns you to the previous category.
 
-If the browser does not open, reopen or copy the sign-in link. See [Agent assistance](docs/Agent文档助手.md) for setup, context boundaries and controls.
+ChatGPT account authorization is stored locally using system encryption. Switch saved accounts, sign out, or open **Manage usage** in Agent settings. Plan usage remains subject to account eligibility and shared limits; it does not provide access to ChatGPT conversation history. If the browser does not open, reopen or copy the sign-in link. See [Agent assistance](docs/Agent文档助手.md) for setup, context boundaries and controls.
 
 > Screenshots use fictional documents and demonstration conversations. Suggestions and chat send the required context to your configured model service. Visible previews are sent only when the model calls the preview tool. See [architecture and data boundaries](docs/架构与数据边界.md) for details.
 
@@ -147,4 +162,3 @@ For connection or operation problems, copy or export diagnostics from **Settings
 - Multiple windows and reading-position restoration across sessions.
 - Document references, backlinks and related-document navigation.
 - Code signing, Apple notarization, Windows update support and broader platform validation.
-

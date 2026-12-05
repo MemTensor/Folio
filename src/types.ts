@@ -47,6 +47,18 @@ export interface FileSnapshot {
   mtime?: number;
   size?: number;
   workspaceRoot?: string;
+  large?: { version: string; size: number };
+}
+export interface LargeTextPage {
+  content: string;
+  start: number;
+  nextOffset: number;
+  size: number;
+  partialStart: boolean;
+  partialEnd: boolean;
+  eof: boolean;
+  scanned: number;
+  found: boolean;
 }
 export interface TreeNode {
   name: string;
@@ -180,6 +192,7 @@ export interface AgentConnection {
   revision?: number;
   phase: 'idle' | 'connecting' | 'ready' | 'login' | 'missing' | 'error';
   waiting?: boolean;
+  planUsage?: boolean;
   loginURL?: string;
   message?: string;
   account?: { email: string | null; plan: string };
@@ -240,6 +253,10 @@ export interface Bridge {
     imageInput: boolean;
     hasKey: boolean;
     configured: boolean;
+    chatgpt?: {
+      selected: string | null;
+      profiles: { id: string; email: string | null; signedIn: boolean }[];
+    };
   }>;
   agentConfigure(input: {
     provider: 'chatgpt' | 'api';
@@ -259,7 +276,11 @@ export interface Bridge {
   }): Promise<void>;
   agentConnect(): Promise<AgentConnection>;
   agentAcquire(lease: string): Promise<AgentConnection>;
-  agentLogin(): Promise<AgentConnection>;
+  agentLogin(options?: { newProfile?: boolean }): Promise<AgentConnection>;
+  agentSelectAccount(id: string): Promise<AgentConnection>;
+  agentSignOut(): Promise<AgentConnection>;
+  agentManageUsage(): Promise<void>;
+  agentForgetAccount(id: string): Promise<Awaited<ReturnType<Bridge['agentConfiguration']>>>;
   agentCancelLogin(): Promise<AgentConnection>;
   agentDisconnect(): Promise<AgentConnection>;
   agentRelease(lease: string): Promise<void>;
@@ -368,6 +389,14 @@ export interface Bridge {
   watchDocuments(paths: string[]): Promise<void>;
   quickOpen(root: string, query: string): Promise<Array<{ path: string; name: string }>>;
   read(path: string): Promise<FileSnapshot>;
+  readLargeText(input: {
+    id: string;
+    path: string;
+    version: string;
+    offset: number;
+    query?: string;
+  }): Promise<LargeTextPage>;
+  cancelLargeText(id: string): Promise<void>;
   exportDiagnostics(): Promise<string | null>;
   diagnosticsSnapshot(): Promise<string>;
   copyText(text: string): Promise<void>;

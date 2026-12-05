@@ -3,9 +3,9 @@ const os = require('node:os');
 const fs = require('node:fs');
 const { within } = require('./file-store.cjs');
 
-// The rest of Library contains application state and caches, but cloud providers
-// also keep real user documents here. Only admit a project below a provider,
-// never the CloudStorage aggregate or a whole provider account.
+// User documents can live in cloud storage or an application's Documents
+// container. Admit a specific document directory, never an account/container
+// aggregate, application state or cache directory.
 function libraryDocuments(root, home) {
   const mobile = path.join(home, 'Library/Mobile Documents');
   if (within(mobile, root)) {
@@ -13,9 +13,19 @@ function libraryDocuments(root, home) {
     return parts.length >= 2 && parts.every((part) => part && !part.startsWith('.'));
   }
   const cloudStorage = path.join(home, 'Library/CloudStorage');
-  if (!within(cloudStorage, root)) return false;
-  const parts = path.relative(cloudStorage, root).split(path.sep);
-  return parts.length >= 2 && parts.every((part) => part && !part.startsWith('.'));
+  if (within(cloudStorage, root)) {
+    const parts = path.relative(cloudStorage, root).split(path.sep);
+    return parts.length >= 2 && parts.every((part) => part && !part.startsWith('.'));
+  }
+  const containers = path.join(home, 'Library/Containers');
+  if (!within(containers, root)) return false;
+  const parts = path.relative(containers, root).split(path.sep);
+  return (
+    parts.length >= 4 &&
+    parts[1] === 'Data' &&
+    parts[2] === 'Documents' &&
+    parts.every((part) => part && !part.startsWith('.'))
+  );
 }
 function welcomeRoot(dataDir) {
   if (typeof dataDir !== 'string' || !dataDir) return null;

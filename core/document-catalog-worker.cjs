@@ -5,9 +5,9 @@ const { parentPort, workerData } = require('node:worker_threads');
 const {
   PREFERRED,
   category,
-  markdown,
+  supportedText: markdown,
   within,
-  documentAllowed,
+  browsableDocumentAllowed: documentAllowed,
 } = require('./document-catalog-policy.cjs');
 const fail = (code, message) => Object.assign(Error(message), { code });
 async function validate(root) {

@@ -1,4 +1,5 @@
 const fs = require('node:fs/promises');
+const { constants } = require('node:fs');
 const path = require('node:path');
 const { isDependencyDirectory } = require('./ignored-directories.cjs');
 const crypto = require('node:crypto');
@@ -6,6 +7,7 @@ const { encodeText, preferredEOL } = require('./encoding.cjs');
 const { withLock, readRecoverableJSON, writeRecoverableJSON } = require('./state.cjs');
 const { HistoryStore } = require('./history-store.cjs');
 const { OperationGroup } = require('./operation-group.cjs');
+const { supportedText } = require('./text-formats.cjs');
 const MAX_BYTES = 16 * 1024 * 1024;
 const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const markdown = (name) => /\.(md|markdown|mdown|mkd|txt|mdx|qmd|rmd)$/i.test(name);
@@ -44,11 +46,31 @@ class FileStore {
     return real;
   }
   async snapshot(target) {
-    const stat = await fs.stat(target);
-    if (!stat.isFile()) throw Error('这不是普通文件。');
-    if (stat.size > MAX_BYTES) throw Error('文件超过 16 MB，请使用专门的大文件编辑器。');
-    const bytes = await fs.readFile(target);
-    if (bytes.length > MAX_BYTES) throw Error('文件在读取时增长到 16 MB 以上。');
+    const handle = await fs.open(
+      target,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    let stat, bytes;
+    try {
+      stat = await handle.stat();
+      if (!stat.isFile()) throw Error('这不是普通文件。');
+      if (stat.size > MAX_BYTES) throw Error('文件超过 16 MB，请使用专门的大文件编辑器。');
+      const chunks = [];
+      let size = 0;
+      // Files produced by an Agent may grow after stat(). Never let readFile
+      // allocate an unbounded body before the post-read size check can run.
+      while (size <= MAX_BYTES) {
+        const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, MAX_BYTES + 1 - size));
+        const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+        if (!bytesRead) break;
+        size += bytesRead;
+        if (size > MAX_BYTES) throw Error('文件在读取时增长到 16 MB 以上。');
+        chunks.push(chunk.subarray(0, bytesRead));
+      }
+      bytes = Buffer.concat(chunks, size);
+    } finally {
+      await handle.close();
+    }
     let raw;
     try {
       raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -77,7 +99,8 @@ class FileStore {
     // reads to the file types Folio edits keeps opening a project from also
     // exposing the `.env`, key and config files that happen to sit beside the
     // documents. `save` has always applied the same rule.
-    if (!markdown(p)) throw Error('只允许打开 Markdown 或文本文件。');
+    if (!supportedText(p))
+      throw Error('只允许打开支持的文本格式（Markdown、JSON、JSONL、CSV、TSV、TXT、LOG）。');
     const s = await this.snapshot(p);
     const historyBudget = await this.remember(s, 'read');
     const { raw, mode, ...visible } = s;
@@ -144,7 +167,8 @@ class FileStore {
       const before = await this.safe(target),
         after = await this.safe(destination, true);
       if (before === after) return this.read(before);
-      if (!markdown(before) || !markdown(after)) throw Error('只能重命名 Markdown 或文本文件。');
+      if (!supportedText(before) || !supportedText(after))
+        throw Error('只能重命名支持的文本文件。');
       const keys = [before, after].sort();
       return withLock(this.dataDir, 'file:' + keys[0], () =>
         withLock(this.dataDir, 'file:' + keys[1], async () => {
@@ -189,7 +213,7 @@ class FileStore {
   }
   async saveQueued(args) {
     const p = await this.safe(args.path, true);
-    if (!markdown(p)) throw Error('只允许写入 Markdown 或文本文件。');
+    if (!supportedText(p)) throw Error('只允许写入支持的文本格式。');
     if (
       typeof args.content !== 'string' ||
       args.content.includes('\0') ||
@@ -285,7 +309,7 @@ class FileStore {
         if (item.isDirectory()) {
           const children = await scan(p, depth + 1).catch(() => []);
           output.push({ name: item.name, path: p, kind: 'folder', children });
-        } else if (item.isFile() && markdown(item.name)) {
+        } else if (item.isFile() && supportedText(item.name)) {
           const stat = await fs.stat(p).catch(() => null);
           if (stat) output.push({ name: item.name, path: p, kind: 'file', mtime: stat.mtimeMs });
         }

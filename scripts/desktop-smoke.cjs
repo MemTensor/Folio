@@ -9,6 +9,8 @@ const { Diagnostics } = require('../core/diagnostics.cjs');
 const { AgentSettings } = require('../core/agent-settings.cjs');
 const { CompatibleClient } = require('../core/compatible-client.cjs');
 const { AgentDocuments } = require('../core/agent-documents.cjs');
+const { LargeTextReader, openTextDocument } = require('../core/large-text.cjs');
+const largeReader = new LargeTextReader();
 const { FileStore } = require('../core/file-store.cjs');
 const { captureDocumentPreview } = require('../electron/agent-preview.cjs');
 const { verifyTableEditor } = require('./desktop-table-check.cjs');
@@ -17,6 +19,7 @@ const { verifyAgentPanel } = require('./desktop-agent-check.cjs');
 const { verifyContextMenu } = require('./desktop-context-check.cjs');
 const { verifyPreferences } = require('./desktop-preferences-check.cjs');
 const { verifyTabSession } = require('./desktop-tab-session-check.cjs');
+const { verifyDataDocuments } = require('./desktop-data-check.cjs');
 const { verifyDocumentLifecycle } = require('./desktop-lifecycle-check.cjs');
 const { contextItems } = require('../electron/context-menu.cjs');
 
@@ -28,6 +31,7 @@ const scenario = process.argv[4] || 'normal',
 if (
   ![
     'normal',
+    'data',
     'lifecycle',
     'home',
     'first-run',
@@ -40,6 +44,7 @@ if (
 )
   throw Error('Unsupported desktop verification scenario or language.');
 const editableScenario =
+  scenario === 'data' ||
   scenario === 'lifecycle' ||
   scenario === 'normal' ||
   scenario === 'table-edit' ||
@@ -116,8 +121,70 @@ async function run() {
   const referenceFile = path.join(workspace, 'Reference.md');
   const referenceContent = '# Reference fixture\n\nGenerated context for the startup document.\n';
   await fs.writeFile(referenceFile, referenceContent);
+  const dataFixtures = new Map(
+    scenario === 'data'
+      ? [
+          [
+            'Records.jsonl',
+            Array.from(
+              { length: 64 },
+              (_, i) =>
+                '{"name":"Generated ' +
+                i +
+                '","id":90071992547409931234,"score":' +
+                i / 100 +
+                ',"metadata":{"verified":true}}',
+            ).join('\n') + '\n',
+          ],
+          ['Broken.jsonl', '{"ok":1}\ninvalid\n{"ok":2}\n'],
+          [
+            'Nested.json',
+            '{"id":90071992547409931234,"literal":"<img src=x onerror=alert(1)>","details":{"labels":["a","b"]},"long":"' +
+              'x'.repeat(50000) +
+              '"}',
+          ],
+          ['Quoted.csv', 'name,note\nA,"one, two"\nB,plain\n'],
+          ['Plain.log', '**literal** <b>plain</b>\n'],
+          ['Broken.json', '{"incomplete": }'],
+          [
+            'Paper.tex',
+            String.raw`\documentclass{article}
+\title{Generated paper}
+\author{Folio fixture}
+\begin{document}
+\maketitle
+\section{Overview}
+A \textbf{bold} paragraph with \(\eta\) and $x^2$.
+
+\subsection{Evidence}
+\begin{itemize}\item First finding\item Second finding\end{itemize}
+\begin{align*}E &= mc^2\end{align*}
+\begin{tabular}{lr}Metric & Value \\ Accuracy & 0.9 \\\end{tabular}
+\input{never-read.tex}
+\end{document}`,
+          ],
+        ].map(([name, content]) => [path.join(workspace, name), content])
+      : [],
+  );
+  for (const [file, content] of dataFixtures) await fs.writeFile(file, content);
   const referenceStore = new FileStore(path.join(temporary, 'agent-data'));
   await referenceStore.setRoot(workspace);
+  const largePath = path.join(workspace, 'Large.jsonl');
+  const largeSize = 2 * 1024 ** 3;
+  const largeTail = '{"tail":"GENERATED_LARGE_TAIL"}\n';
+  if (scenario === 'data') {
+    const handle = await fs.open(largePath, 'w');
+    await handle.truncate(largeSize);
+    await handle.write(
+      Array.from(
+        { length: 80 },
+        (_, i) => JSON.stringify({ i, name: 'Large generated ' + i }) + '\n',
+      ).join(''),
+      0,
+    );
+    await handle.write('\n' + largeTail, largeSize - Buffer.byteLength(largeTail) - 1);
+    await handle.close();
+  }
   const otherProject = path.join(temporary, 'generated-atlas-project');
   await fs.mkdir(otherProject, { recursive: true });
   const tree = [{ name: 'Startup.md', path: file, kind: 'file', mtime: 1_790_000_000_000 }];
@@ -376,7 +443,7 @@ async function run() {
       closes++;
     },
     'library-open': (p) => {
-      if (![file, referenceFile, researchFile].includes(p))
+      if (![file, referenceFile, researchFile].includes(p) && !dataFixtures.has(p))
         throw Error('Unexpected session document.');
       nativeRoot = p === researchFile ? otherProject : workspace;
       return { root: nativeRoot, tree, initial: p };
@@ -447,7 +514,11 @@ async function run() {
     'agent-test-api': () => agent.testAPI(),
     'agent-status': () => agent.status(),
     'agent-connect': () => agent.connect(),
-    'agent-login': () => agent.login(),
+    'agent-login': (options) => agent.login(options?.newProfile === true),
+    'agent-select-account': (id) => agent.selectAccount(id),
+    'agent-sign-out': () => agent.signOut(),
+    'agent-forget-account': (id) => agent.forgetAccount(id),
+    'agent-manage-usage': () => agent.manageUsage(),
     'agent-cancel-login': () => agent.cancelLogin(),
     'agent-acquire': async (lease) => {
       const before = agent.status();
@@ -520,7 +591,21 @@ async function run() {
       initial: bootstrapInitial,
       platform: process.platform,
     }),
+    'large-text-read': (input) => {
+      if (scenario !== 'data' || input.path !== largePath) throw Error('Unexpected large file.');
+      return largeReader.read(referenceStore, input);
+    },
+    'large-text-cancel': (id) => largeReader.cancel(id),
     read: async (p) => {
+      if (scenario === 'data' && p === largePath)
+        return { ...(await openTextDocument(referenceStore, p)), workspaceRoot: workspace };
+      if (dataFixtures.has(p))
+        return {
+          ...snapshot,
+          path: p,
+          content: dataFixtures.get(p),
+          hash: crypto.createHash('sha256').update(dataFixtures.get(p)).digest('hex'),
+        };
       if (p === researchFile) {
         researchStarted = true;
         if (holdResearch)
@@ -581,23 +666,43 @@ async function run() {
     directory: () => ({ nodes: tree, limited: false }),
     'quick-open': () => [{ path: file, name: 'Startup.md' }],
     'draft-get': (p) => {
-      if (![file, referenceFile, researchFile].includes(p)) throw Error('Unexpected draft path.');
+      if (![file, referenceFile, researchFile].includes(p) && !dataFixtures.has(p))
+        throw Error('Unexpected draft path.');
       return drafts.get(p) || null;
     },
-    ...(scenario === 'lifecycle' ||
+    ...(scenario === 'data' ||
+    scenario === 'lifecycle' ||
     scenario === 'table-edit' ||
     scenario === 'agent' ||
     scenario === 'home' ||
     scenario === 'normal'
       ? {
           'draft-put': (p, draft) => {
-            if (![file, referenceFile, researchFile].includes(p))
+            if (![file, referenceFile, researchFile].includes(p) && !dataFixtures.has(p))
               throw Error('Unexpected draft path.');
             if (failDrafts) throw Error('Generated draft persistence failure.');
             if (draft) drafts.set(p, draft);
             else drafts.delete(p);
           },
           save: async (args) => {
+            if (dataFixtures.has(args.path)) {
+              const content = dataFixtures.get(args.path);
+              assert.equal(
+                args.expectedHash,
+                crypto.createHash('sha256').update(content).digest('hex'),
+              );
+              await fs.writeFile(args.path, args.content);
+              dataFixtures.set(args.path, args.content);
+              return {
+                ok: true,
+                file: {
+                  ...snapshot,
+                  path: args.path,
+                  content: args.content,
+                  hash: crypto.createHash('sha256').update(args.content).digest('hex'),
+                },
+              };
+            }
             if (args.path !== file) throw Error('Unexpected save path.');
             if (args.expectedHash !== snapshot.hash) throw Error('Unexpected save revision.');
             await fs.writeFile(file, args.content);
@@ -759,7 +864,7 @@ async function run() {
       };
       const maths=Array.from(document.querySelectorAll('[data-math-source]'));
       const formulaReady=maths.length===3&&maths.every(node=>node.dataset.mathReady==='true'&&!!node.querySelector('svg path'))&&maths.some(node=>node.dataset.mathDisplay==='false'&&node.dataset.mathSource===${JSON.stringify(String.raw`\eta`)})&&maths.some(node=>node.dataset.mathDisplay==='true'&&node.dataset.mathSource?.includes(${JSON.stringify(String.raw`\sum_i`)}))&&getComputedStyle(document.querySelector('.formula-inline.math-preview')).display==='block';
-      const checks=(scenario==='lifecycle'||scenario==='normal'||scenario==='table-edit'||scenario==='block-select'||scenario==='formula-preview'||scenario==='agent')?{
+      const checks=(scenario==='data'||scenario==='lifecycle'||scenario==='normal'||scenario==='table-edit'||scenario==='block-select'||scenario==='formula-preview'||scenario==='agent')?{
         ...common,homeHidden:!home,onboardingHidden:!firstRun,
         workspaceEditable:document.querySelector('.workspace')?.inert===false,
         sortButton:!!document.querySelector('button[aria-label="'+(english?'Sort files':'文件排序')+'"]'),
@@ -868,9 +973,39 @@ async function run() {
       const agentPanel =
         scenario === 'agent'
           ? await verifyAgentPanel(window, content, capturePath, language, {
+              enableDirect: async () => {
+                let selected = 'generated-account-1';
+                let profiles = [
+                  { id: selected, email: 'fixture@example.invalid', signedIn: true },
+                  { id: 'generated-account-2', email: 'fixture@example.invalid', signedIn: true },
+                ];
+                agentClient.direct = true;
+                agentClient.profiles = async () => ({ selected, profiles });
+                agentClient.selectProfile = async (id) => {
+                  selected = id;
+                  loggedIn = true;
+                };
+                agentClient.signOut = async () => {
+                  loggedIn = false;
+                  profiles.find((p) => p.id === selected).signedIn = false;
+                  return { revoked: true };
+                };
+                agentClient.forgetProfile = async (id) => {
+                  profiles = profiles.filter((p) => p.id !== id);
+                  if (selected === id) selected = null;
+                };
+                loggedIn = true;
+                await agent.configure({ provider: 'chatgpt' });
+              },
               requireLogin: () => {
                 loggedIn = false;
               },
+              catalogFailure: () =>
+                agent.publishConnection({
+                  ...agent.status(),
+                  phase: 'error',
+                  message: 'ChatGPT 模型列表过大，暂时无法加载。请稍后重试。',
+                }),
               completeLogin: () => {
                 loggedIn = true;
                 agentClient.emit('notification', 'account/login/completed', {
@@ -935,8 +1070,23 @@ async function run() {
         return finish(false, { observed, tableEditing, blockSelection });
       if (!tableEditing && (await fs.readFile(file, 'utf8')) !== content)
         throw Error('The read-only startup fixture was modified.');
+      const dataDocuments =
+        scenario === 'data'
+          ? await verifyDataDocuments(window, {
+              workspace,
+              fixtures: [...dataFixtures.keys()],
+              language,
+              readSaved: (name) => fs.readFile(path.join(workspace, name), 'utf8'),
+              largeOffset: largeSize - Buffer.byteLength(largeTail),
+              largeReads: () => calls['large-text-read'] || 0,
+              largeActive: () => !!largeReader.active,
+              capturePath,
+            })
+          : null;
       if (capturePath) {
-        await window.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
+        await window.webContents.executeJavaScript(
+          'document.fonts.ready.then(async () => { await new Promise(resolve => setTimeout(resolve, 180)); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return true; })',
+        );
         const image = await window.webContents.capturePage();
         if (image.isEmpty()) throw Error('The generated desktop screenshot was empty.');
         await fs.writeFile(capturePath, image.toPNG(), { flag: 'wx' });
@@ -945,6 +1095,7 @@ async function run() {
       return finish(true, {
         observed,
         ...(lifecycle ? { lifecycle } : {}),
+        ...(dataDocuments ? { dataDocuments } : {}),
         ...(tableEditing ? { tableEditing } : { fixtureUnchanged: true }),
         ...(blockSelection ? { blockSelection } : {}),
         ...(agentPanel ? { agentPanel } : {}),

@@ -69,7 +69,15 @@ export function AgentSettings({
     current.current = true;
     const lease = crypto.randomUUID();
     const off = bridge.onAgent((event) => {
-      if (current.current && event.type === 'connection') updateConnection(event.connection);
+      if (current.current && event.type === 'connection') {
+        updateConnection(event.connection);
+        void bridge
+          .agentConfiguration()
+          .then((value) => {
+            if (current.current) setConfiguration(value);
+          })
+          .catch(() => {});
+      }
     });
     void bridge
       .agentConfiguration()
@@ -177,7 +185,53 @@ export function AgentSettings({
       {provider === 'chatgpt' ? (
         <section className="agent-subscription-settings">
           <h3>{t('ChatGPT 订阅')}</h3>
-          <p>{t('在官方页面登录，使用账号提供的 Codex 额度。')}</p>
+          <p>{t('在浏览器中授权 Folio 使用你的 ChatGPT 订阅额度，无需安装 Codex CLI。')}</p>
+          {!!configuration?.chatgpt?.profiles.length && (
+            <label className="agent-account-picker">
+              {t('ChatGPT 账号')}
+              <select
+                aria-label={t('ChatGPT 账号')}
+                value={configuration.chatgpt.selected || ''}
+                disabled={busy || connection.waiting}
+                onChange={(event) =>
+                  void run(async () => {
+                    if (configuration.provider !== 'chatgpt')
+                      setConfiguration(await bridge.agentConfigure({ provider: 'chatgpt' }));
+                    updateConnection(await bridge.agentSelectAccount(event.target.value));
+                    setConfiguration(await bridge.agentConfiguration());
+                  })
+                }
+              >
+                {!configuration.chatgpt.selected && <option value="">{t('选择账号')}</option>}
+                {configuration.chatgpt.profiles.map((profile, index) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.email || t('账号 {number}', { number: index + 1 })}
+                    {!profile.signedIn ? ` · ${t('需要登录')}` : ''}
+                    {configuration.chatgpt!.profiles.filter((p) => p.email === profile.email)
+                      .length > 1
+                      ? ` · ${index + 1}`
+                      : ''}
+                  </option>
+                ))}
+              </select>
+              {configuration.chatgpt.profiles.some(
+                (p) => p.id === configuration.chatgpt!.selected && !p.signedIn,
+              ) && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      setConfiguration(
+                        await bridge.agentForgetAccount(configuration.chatgpt!.selected!),
+                      );
+                    })
+                  }
+                >
+                  {t('移除账号记录')}
+                </button>
+              )}
+            </label>
+          )}
           {connection.provider !== 'api' && connection.phase === 'ready' && (
             <div className="agent-settings-connected">
               <CheckCircle size={16} />
@@ -213,8 +267,23 @@ export function AgentSettings({
                     ? returnTo === 'document'
                       ? t('连接并返回文档')
                       : t('连接并返回设置')
-                    : t('登录或连接 ChatGPT')}
+                    : t('使用 ChatGPT 登录')}
             </button>
+            {configuration?.chatgpt && !connection.waiting && (
+              <button
+                disabled={busy || !bridge.desktop}
+                onClick={() =>
+                  void run(async () => {
+                    if (configuration.provider !== 'chatgpt')
+                      setConfiguration(await bridge.agentConfigure({ provider: 'chatgpt' }));
+                    await bridge.agentConnect();
+                    updateConnection(await bridge.agentLogin({ newProfile: true }));
+                  })
+                }
+              >
+                {t('添加其他账号')}
+              </button>
+            )}
             {connection.provider !== 'api' && connection.waiting && (
               <>
                 {connection.loginURL && (
@@ -375,6 +444,28 @@ export function AgentSettings({
             {t('API Key 通过系统安全存储加密。更换服务地址时需重新填写对应的 Key。')}
           </p>
         </section>
+      )}
+      {provider === 'chatgpt' && configuration?.chatgpt && (
+        <div className="agent-settings-disconnect">
+          <span>{t('订阅用量和应用授权由 ChatGPT 管理。')}</span>
+          <button onClick={() => void run(() => bridge.agentManageUsage())}>{t('管理额度')}</button>
+          {configuration.chatgpt.profiles.some(
+            (p) => p.id === configuration.chatgpt!.selected && p.signedIn,
+          ) && (
+            <button
+              disabled={busy || connection.provider !== 'chatgpt'}
+              onClick={() =>
+                void run(async () => {
+                  returnIntent.current = null;
+                  updateConnection(await bridge.agentSignOut());
+                  setConfiguration(await bridge.agentConfiguration());
+                })
+              }
+            >
+              {t('退出 ChatGPT')}
+            </button>
+          )}
+        </div>
       )}
       {connection.phase !== 'idle' && (
         <div className="agent-settings-disconnect">

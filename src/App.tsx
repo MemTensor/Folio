@@ -1,3 +1,8 @@
+import { LargeDataDocument } from './LargeDataDocument';
+import { documentFormat } from './document-format.mjs';
+import { DataDocument } from './DataDocument';
+import { LatexDocument, useLatexPreview } from './LatexDocument';
+import { ChatGPTPlanNotice } from './ChatGPTPlanNotice';
 import { scheduleBounded, cancelBounded } from './bounded-debounce.mjs';
 import {
   collectImageImports,
@@ -559,17 +564,40 @@ export default function App() {
     readingPositions = useRef(new Map<string, number>()),
     timers = useRef(new Map<string, ReturnType<typeof setTimeout>>()),
     draftTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const sourceTarget = useRef<{ path: string; line: number } | null>(null);
   const doc = docs[active],
     dirty = doc ? changed(doc) : false,
     pending = doc && doc.pending !== undefined;
   const preview = useMemo(() => previewBudget(doc?.content || ''), [doc?.content]);
-  const effectiveMode = preview.allowed ? mode : 'source';
+  const largeFile = doc?.file.large;
+  const format = documentFormat(active);
+  const isMarkdown = format === 'markdown';
+  const isLatex = format === 'latex';
+  const effectiveMode = largeFile
+    ? 'read'
+    : isMarkdown
+      ? preview.allowed
+        ? mode
+        : 'source'
+      : mode === 'source' || ((format === 'text' || isLatex) && !preview.allowed)
+        ? 'source'
+        : 'read';
   const analyzed = useDocumentAnalysis(active, doc?.content || '');
   const analysisText = effectiveMode === 'read' ? doc?.content || '' : analyzed;
   const analysisPreview = useMemo(() => previewBudget(analysisText), [analysisText]);
+  const latex = useLatexPreview(
+    active,
+    doc?.content || '',
+    isLatex && preview.allowed && !largeFile && !showHome && !firstRun,
+  );
   const outline = useMemo(
-    () => (preview.allowed && analysisPreview.allowed ? headings(analysisText) : []),
-    [analysisText, preview.allowed, analysisPreview.allowed],
+    () =>
+      isLatex
+        ? latex?.result?.headings || []
+        : isMarkdown && preview.allowed && analysisPreview.allowed
+          ? headings(analysisText)
+          : [],
+    [analysisText, preview.allowed, analysisPreview.allowed, isMarkdown, isLatex, latex],
   );
   const allFiles = useMemo(() => flatten(tree), [tree]);
   const [fileSort, setFileSort] = useState<FileSortMode>(() => loadFileSort(localStorage));
@@ -633,6 +661,11 @@ export default function App() {
     setNotice(text);
   };
   const requireSourceInsertion = () => {
+    if (documentFormat(activeRef.current) !== 'markdown') {
+      notify(t('此格式使用原文编辑，请切换到源码。'));
+      setMode('source');
+      return true;
+    }
     const view = editor.current?.view;
     if (!view || selectedWidgetText(view) === null) return false;
     notify(t('请先单击内容进入编辑，再插入或设置格式。'));
@@ -670,7 +703,7 @@ export default function App() {
   }, [folderTreeVisible, root, loading]);
   const flushDraft = async (p: string) => {
     const d = docsRef.current[p];
-    if (!d) return;
+    if (!d || d.file.large) return;
     await bridge.putDraft(p, documentDraft(d));
   };
   const flushAll = async () => {
@@ -679,7 +712,8 @@ export default function App() {
   async function openFile(p: string, line?: number, activate = true, isCurrent = () => true) {
     const ticket = activate ? ++navigation.current : navigation.current;
     if (!docsRef.current[p]) {
-      const [file, draft] = await Promise.all([bridge.read(p), bridge.getDraft(p)]);
+      const file = await bridge.read(p);
+      const draft = file.large ? null : await bridge.getDraft(p);
       if (!isCurrent()) return;
       const fresh: Doc = {
         root: file.workspaceRoot || rootRef.current,
@@ -743,7 +777,7 @@ export default function App() {
   }
   async function save(p = activeRef.current, confirmRestore = true, recreate = false) {
     const d = docsRef.current[p];
-    if (!d || d.saving || (!confirmRestore && d.restorePending)) return;
+    if (!d || d.file.large || d.saving || (!confirmRestore && d.restorePending)) return;
     if (d.pending !== undefined && !(recreate && d.pending === null)) {
       if (p === activeRef.current) setPanel('review');
       notify(t('请先审阅外部修改，再保存。'));
@@ -791,13 +825,14 @@ export default function App() {
 
   function edit(text: string) {
     const p = activeRef.current;
+    if (docsRef.current[p]?.file.large) return;
     updateDoc(p, (d) => ({ ...d, content: text, error: undefined }));
     schedule(p);
   }
   function captureAgentContext(): AgentContext | null {
     const p = activeRef.current,
       current = docsRef.current[p];
-    if (!current) return null;
+    if (!current || current.file.large) return null;
     let selection: { from: number; to: number } | null = null;
     let selectionUnsupported = false;
     const view = editor.current?.view;
@@ -1332,6 +1367,10 @@ export default function App() {
       if (h) document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else editor.current?.jump(line);
   }
+  function showSource(line?: number) {
+    sourceTarget.current = line ? { path: active, line } : null;
+    setMode('source');
+  }
   async function addImages(files: File[]) {
     if (!doc || requireSourceInsertion()) return;
     if (imageImportBusy.current) {
@@ -1426,6 +1465,10 @@ export default function App() {
   }
   async function exportDoc(kind: 'html' | 'pdf' | 'docx') {
     if (!doc) return;
+    if (!isMarkdown) {
+      notify(t('导出和发布目前支持 Markdown 文档。'));
+      return;
+    }
     notify(t('正在准备公式、图表和图片…'));
     const { html, diagrams, maths } = await exportHTML(doc.content, active);
     const path = await bridge.export({
@@ -1758,6 +1801,10 @@ export default function App() {
     } else await actionRef.current(id);
   }
   async function action(id: string) {
+    if (id === 'find' && docsRef.current[activeRef.current]?.file.large) {
+      (document.querySelector('.large-data-controls input') as HTMLInputElement | null)?.focus();
+      return;
+    }
     if (modal === 'close' && id !== 'close-request') return;
     if (firstRun && !['settings', 'updates', 'close-request'].includes(id)) return;
     if (
@@ -1816,7 +1863,28 @@ export default function App() {
       imageInput.current?.click();
       return;
     }
+    if (
+      docsRef.current[activeRef.current]?.file.large &&
+      [
+        'save',
+        'save-as',
+        'history',
+        'review',
+        'document-agent',
+        'context',
+        'export-html',
+        'export-pdf',
+        'export-docx',
+      ].includes(id)
+    ) {
+      notify(t('大文件以只读方式浏览，不会保存或发送全文。'));
+      return;
+    }
     if (id === 'dingtalk') {
+      if (!isMarkdown) {
+        notify(t('导出和发布目前支持 Markdown 文档。'));
+        return;
+      }
       const p = activeRef.current;
       if (!p) return;
       await save(p);
@@ -2245,13 +2313,18 @@ export default function App() {
     await save(path);
   }
 
+  useEffect(() => {
+    if (largeFile) setPanel(null);
+  }, [active, !!largeFile]);
   const wordCount = useMemo(() => {
+    if (largeFile) return null;
+    if (!isMarkdown) return analysisText.length;
     if (!preview.allowed || !analysisPreview.allowed) return null;
     const text = analysisText;
     return (
       text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+/gu) || []
     ).length;
-  }, [analysisText, preview.allowed, analysisPreview.allowed]);
+  }, [analysisText, preview.allowed, analysisPreview.allowed, isMarkdown, largeFile]);
   const css = {
     '--editor-font-size': prefs.fontSize + 'px',
     '--editor-width': prefs.width + 'px',
@@ -2333,6 +2406,7 @@ export default function App() {
           </IconButton>
         </div>
       </header>
+      <ChatGPTPlanNotice />
       <div className="workspace" inert={showHome || firstRun || modal === 'close' || closingWindow}>
         {sidebar && !zen && (
           <aside className="sidebar">
@@ -2449,7 +2523,11 @@ export default function App() {
                       const heading =
                         current === analysisText
                           ? shown
-                          : headings(current).find((h) => h.id === shown?.id);
+                          : isLatex
+                            ? current === doc?.content
+                              ? shown
+                              : undefined
+                            : headings(current).find((h) => h.id === shown?.id);
                       if (heading) jump(heading.line);
                     }}
                   />
@@ -2559,7 +2637,7 @@ export default function App() {
                   aria-label={t('Agent 文档助手')}
                   title={t('Agent 文档助手')}
                   aria-pressed={panel === 'agent'}
-                  disabled={!doc}
+                  disabled={!doc || !!largeFile}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => setPanel((p) => (p === 'agent' ? null : 'agent'))}
                 >
@@ -2568,13 +2646,14 @@ export default function App() {
                 </button>
                 <IconButton
                   title={t('发布或同步到钉钉')}
-                  disabled={!doc}
+                  disabled={!doc || !isMarkdown}
                   onClick={() => guarded(() => action('dingtalk'))}
                 >
                   <ShareNetwork size={18} />
                 </IconButton>
                 <IconButton
                   title={t('改动审阅')}
+                  disabled={!!largeFile}
                   active={panel === 'review'}
                   onClick={() => setPanel((p) => (p === 'review' ? null : 'review'))}
                 >
@@ -2583,6 +2662,7 @@ export default function App() {
                 </IconButton>
                 <IconButton
                   title={t('历史版本')}
+                  disabled={!!largeFile}
                   active={panel === 'history'}
                   onClick={() => setPanel((p) => (p === 'history' ? null : 'history'))}
                 >
@@ -2593,7 +2673,11 @@ export default function App() {
           )}
           {doc && !zen && (
             <div className="editor-toolbar">
-              <div className="format-tools">
+              <div
+                className="format-tools"
+                hidden={!isMarkdown}
+                style={!isMarkdown ? { display: 'none' } : undefined}
+              >
                 <button
                   aria-label={t('段落与格式命令')}
                   className="text-menu"
@@ -2629,15 +2713,26 @@ export default function App() {
                   <CodeBlock size={17} />
                 </IconButton>
               </div>
-              <div className="view-switch" aria-label={t('编辑模式')}>
-                <button
-                  className={effectiveMode === 'live' ? 'selected' : ''}
-                  aria-pressed={effectiveMode === 'live'}
-                  disabled={!preview.allowed}
-                  onClick={() => setMode('live')}
-                >
-                  {t('写作')}
-                </button>
+              {!isMarkdown && (
+                <span className="text-document-tools">
+                  {isLatex ? 'LaTeX' : format === 'text' ? t('纯文本') : t('结构化数据')}
+                </span>
+              )}
+              <div
+                className="view-switch"
+                aria-label={t('编辑模式')}
+                style={largeFile ? { display: 'none' } : undefined}
+              >
+                {isMarkdown && (
+                  <button
+                    className={effectiveMode === 'live' ? 'selected' : ''}
+                    aria-pressed={effectiveMode === 'live'}
+                    disabled={!preview.allowed}
+                    onClick={() => setMode('live')}
+                  >
+                    {t('写作')}
+                  </button>
+                )}
                 <button
                   className={effectiveMode === 'source' ? 'selected' : ''}
                   aria-pressed={effectiveMode === 'source'}
@@ -2648,10 +2743,10 @@ export default function App() {
                 <button
                   className={effectiveMode === 'read' ? 'selected' : ''}
                   aria-pressed={effectiveMode === 'read'}
-                  disabled={!preview.allowed}
+                  disabled={(isMarkdown || isLatex) && !preview.allowed}
                   onClick={() => setMode('read')}
                 >
-                  {t('阅读')}
+                  {isMarkdown || format === 'text' ? t('阅读') : t('预览')}
                 </button>
               </div>
             </div>
@@ -2663,7 +2758,7 @@ export default function App() {
                   {t('浏览器演示 · 文档保存在此浏览器，本地文件协作请使用桌面版')}
                 </div>
               )}
-              {doc && !preview.allowed && (
+              {doc && !preview.allowed && effectiveMode === 'source' && (
                 <div className="sync-banner" role="status">
                   <FileText size={17} />
                   <span>{t('此文档较大，已使用轻量源码模式。内容与保存方式保持不变。')}</span>
@@ -2742,7 +2837,18 @@ export default function App() {
                     event.stopPropagation();
                     const target = event.target as HTMLElement,
                       surface = event.currentTarget;
-                    guarded(() => documentContextMenu(target, surface));
+                    if (!isMarkdown) {
+                      guarded(async () => {
+                        await bridge.contextMenu({
+                          kind: 'text',
+                          editable: effectiveMode === 'source',
+                          selection:
+                            effectiveMode === 'source'
+                              ? !!editor.current?.selection()
+                              : !!window.getSelection()?.toString(),
+                        });
+                      });
+                    } else guarded(() => documentContextMenu(target, surface));
                   }}
                 >
                   <PreviewBoundary
@@ -2752,7 +2858,48 @@ export default function App() {
                       setMode('source');
                     }}
                   >
-                    {effectiveMode === 'read' ? (
+                    {largeFile ? (
+                      <LargeDataDocument
+                        key={active}
+                        path={active}
+                        version={largeFile.version}
+                        size={largeFile.size}
+                        format={format}
+                        onRefresh={() =>
+                          guarded(async () => {
+                            const refreshed = await bridge.read(active);
+                            updateDoc(active, (d) => ({
+                              ...d,
+                              file: refreshed,
+                              content: refreshed.content,
+                              pending: undefined,
+                            }));
+                          })
+                        }
+                      />
+                    ) : effectiveMode === 'read' && !isMarkdown ? (
+                      isLatex ? (
+                        <LatexDocument
+                          key={active}
+                          result={latex?.result || null}
+                          failed={latex?.failed}
+                          path={active}
+                          remoteImages={prefs.remoteImages}
+                          onSource={showSource}
+                        />
+                      ) : format === 'text' ? (
+                        <div className="reading-scroll">
+                          <pre className="plain-text-reading">{doc.content}</pre>
+                        </div>
+                      ) : (
+                        <DataDocument
+                          key={active}
+                          content={doc.content}
+                          format={format}
+                          onSource={showSource}
+                        />
+                      )
+                    ) : effectiveMode === 'read' ? (
                       <div
                         className="reading-scroll"
                         ref={readerScroll}
@@ -2792,6 +2939,15 @@ export default function App() {
                         onCursor={cursor.set}
                         onReady={(value) => {
                           editor.current = value;
+                          if (
+                            value &&
+                            sourceTarget.current?.path === active &&
+                            activeRef.current === active
+                          ) {
+                            const line = sourceTarget.current.line;
+                            sourceTarget.current = null;
+                            value.jump(line);
+                          }
                           if (value && updatePreparation.current) value.lock(true);
                         }}
                         onLink={(s) => guarded(() => onLink(s))}
@@ -2854,9 +3010,11 @@ export default function App() {
                   <span>
                     {wordCount === null
                       ? t('轻量模式')
-                      : t('{count} 字', { count: wordCount.toLocaleString(localeTag()) })}
+                      : t(isMarkdown ? '{count} 字' : '{count} 字符', {
+                          count: wordCount.toLocaleString(localeTag()),
+                        })}
                   </span>
-                  {doc && (
+                  {doc && !largeFile && (
                     <>
                       <CursorPosition cursor={cursor} />
                       <span>{doc.file.eol}</span>
@@ -2873,7 +3031,7 @@ export default function App() {
                 </div>
               </footer>
             </main>
-            {panel === 'agent' && !zen && root && (
+            {panel === 'agent' && !largeFile && !zen && root && (
               <AgentPanel
                 key={root}
                 root={root}
@@ -3486,7 +3644,12 @@ export default function App() {
             onSubmit={(e) => {
               e.preventDefault();
               guarded(async () => {
-                const name = /\.(md|markdown|txt)$/i.test(input) ? input : input + '.md';
+                const name =
+                  /\.(md|markdown|mdown|mkd|mdx|qmd|rmd|txt|log|json|jsonl|ndjson|csv|tsv|tex|ltx)$/i.test(
+                    input,
+                  )
+                    ? input
+                    : input + '.md';
                 if (modal === 'new') {
                   const result = await bridge.create(name, 'file', root);
                   if ('ok' in result) {

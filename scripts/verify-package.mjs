@@ -47,6 +47,9 @@ if (licensing.code !== 0 || !licensing.out.includes('"ok":true'))
 const workspace = await run([path.join(root, 'scripts/verify-workspace-package.cjs'), bundle]);
 if (workspace.code !== 0 || !workspace.out.includes('"ok":true'))
   throw Error('Packaged workspace check failed: ' + (workspace.err || workspace.out));
+const data = await run([path.join(root, 'scripts/verify-data-package.cjs'), bundle]);
+if (data.code !== 0 || !data.out.includes('"ok":true'))
+  throw Error('Packaged data preview check failed: ' + (data.err || data.out));
 const agent = await run([path.join(root, 'scripts/verify-agent-package.cjs'), bundle]);
 if (agent.code !== 0 || !agent.out.includes('"ok":true'))
   throw Error('Packaged agent check failed: ' + (agent.err || agent.out));

@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { markdown } = require('./file-store.cjs');
+const { supportedText: markdown } = require('./text-formats.cjs');
 const { isDependencyDirectory } = require('./ignored-directories.cjs');
 const DEFAULT_SCAN_BUDGET = Object.freeze({
   maxEntries: 50000,

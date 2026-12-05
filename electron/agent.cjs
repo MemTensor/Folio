@@ -1,5 +1,5 @@
 const { AgentService, LIMIT } = require('../core/agent-service.cjs');
-const { markdown } = require('../core/file-store.cjs');
+const { supportedText: markdown } = require('../core/text-formats.cjs');
 
 function registerAgent({
   handle,
@@ -75,7 +75,19 @@ function registerAgent({
   });
   handle('agent-connect', () => service.connect());
   handle('agent-acquire', (lease) => service.acquire(lease));
-  handle('agent-login', () => service.login());
+  handle('agent-login', (options) => service.login(options?.newProfile === true));
+  handle('agent-select-account', (id) => {
+    if (typeof id !== 'string' || id.length > 100)
+      throw Error('ChatGPT 账号记录无效，请重新登录。');
+    return service.selectAccount(id);
+  });
+  handle('agent-sign-out', () => service.signOut());
+  handle('agent-manage-usage', () => service.manageUsage());
+  handle('agent-forget-account', (id) => {
+    if (typeof id !== 'string' || id.length > 100)
+      throw Error('ChatGPT 账号记录无效，请重新登录。');
+    return service.forgetAccount(id);
+  });
   handle('agent-login-cancel', () => service.cancelLogin());
   handle('agent-disconnect', () => service.disconnect());
   handle('agent-release', (lease) => service.release(lease));

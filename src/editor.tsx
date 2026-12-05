@@ -26,6 +26,9 @@ import {
   defaultKeymap,
   indentWithTab,
 } from '@codemirror/commands';
+import { json } from '@codemirror/lang-json';
+import { stex } from '@codemirror/legacy-modes/mode/stex';
+import { documentFormat } from './document-format.mjs';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import {
@@ -34,6 +37,7 @@ import {
   bracketMatching,
   indentOnInput,
   foldGutter,
+  StreamLanguage,
 } from '@codemirror/language';
 import {
   search,
@@ -475,7 +479,8 @@ export function Editor(props: Props) {
           ),
       EditorView.contentAttributes.of({
         spellcheck: String(s.spellcheck),
-        'aria-label': t('Markdown 编辑器'),
+        'aria-label':
+          documentFormat(ref.current.path) === 'markdown' ? t('Markdown 编辑器') : t('文本编辑器'),
         'data-testid': 'markdown-editor',
       }),
       EditorView.editorAttributes.of({ class: s.typewriter ? 'typewriter-mode' : '' }),
@@ -507,7 +512,13 @@ export function Editor(props: Props) {
         ? []
         : [
             EditorView.lineWrapping,
-            markdown({ codeLanguages: languages }),
+            ...(documentFormat(ref.current.path) === 'markdown'
+              ? [markdown({ codeLanguages: languages })]
+              : documentFormat(ref.current.path) === 'latex'
+                ? [StreamLanguage.define(stex)]
+                : ['json', 'jsonl'].includes(documentFormat(ref.current.path))
+                  ? [json()]
+                  : []),
             syntaxHighlighting(defaultHighlightStyle),
           ]),
       bracketMatching(),
@@ -517,7 +528,7 @@ export function Editor(props: Props) {
       search({ top: true }),
       keymap.of([
         ...closeBracketsKeymap,
-        ...markdownKeymap,
+        ...(documentFormat(ref.current.path) === 'markdown' ? markdownKeymap : []),
         ...searchKeymap,
         ...editorKeymap,
         ...historyKeymap,
@@ -590,6 +601,7 @@ export function Editor(props: Props) {
       }).state;
     const view = new EditorView({ state, parent: host.current });
     viewRef.current = view;
+    let navigated = false;
     const handle: EditorHandle = {
       view,
       lock: (value) =>
@@ -601,6 +613,7 @@ export function Editor(props: Props) {
         }),
       command: (id) => runCommand(view, id),
       jump: (line) => {
+        navigated = true;
         const l = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)));
         view.dispatch({
           selection: { anchor: l.from },
@@ -617,7 +630,8 @@ export function Editor(props: Props) {
       line = view.state.doc.lineAt(cursor.head);
     props.onCursor(line.number, cursor.head - line.from + 1);
     requestAnimationFrame(() => {
-      if (viewRef.current === view) view.scrollDOM.scrollTop = scrolls.get(props.path) || 0;
+      if (viewRef.current === view && !navigated)
+        view.scrollDOM.scrollTop = scrolls.get(props.path) || 0;
     });
     return () => {
       scrolls.set(props.path, view.scrollDOM.scrollTop);

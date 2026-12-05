@@ -11,6 +11,20 @@ async function run() {
     process.platform === 'win32' ? 'resources/app.asar' : 'Contents/Resources/app.asar',
   );
   const { AgentService } = require(path.join(asar, 'core/agent-service.cjs'));
+  const { ChatGPTClient, responseStream } = require(path.join(asar, 'core/chatgpt-client.cjs'));
+  const { ChatGPTAuth } = require(path.join(asar, 'core/chatgpt-auth.cjs'));
+  assert.equal(typeof ChatGPTAuth, 'function');
+  assert.equal(new ChatGPTClient('/generated-no-account').direct, true);
+  assert.equal(
+    await responseStream(
+      new Response(
+        'data: {"type":"response.output_text.delta","delta":"generated"}\n\ndata: {"type":"response.completed"}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      ),
+      () => {},
+    ),
+    'generated',
+  );
   assert.equal(typeof require(path.join(asar, 'electron/agent.cjs')).registerAgent, 'function');
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-agent-package-'));
   const client = new EventEmitter();
@@ -92,6 +106,7 @@ async function run() {
         asarAgentService: true,
         sourceValidation: true,
         boundedDiagnostics: true,
+        directChatGPT: true,
       }),
     );
   } finally {

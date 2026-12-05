@@ -1,4 +1,7 @@
 module.exports = {
+  'ChatGPT 模型列表过大，暂时无法加载。请稍后重试。':
+    'The ChatGPT model list is too large to load. Try again later.',
+  重试连接: 'Retry connection',
   '云端发布记录已达到上限，请先处理待确认或旧的发布记录。':
     'Cloud publication history has reached its limit. Resolve pending or old publication records first.',
   '文档在关闭期间发生变化，标签已保留。':
@@ -39,8 +42,6 @@ module.exports = {
     'This Codex version cannot use the launch configuration. Update Codex CLI and retry.',
   'Codex 在连接完成前退出，请更新 Codex CLI 或导出诊断信息。':
     'Codex exited before connecting. Update Codex CLI or export diagnostics.',
-  'Codex 登录回应不完整，请更新 Codex CLI 后重试。':
-    'Codex returned an incomplete sign-in response. Update Codex CLI and retry.',
   '浏览器未能打开，请点击打开登录页或复制登录链接。':
     'The browser did not open. Open the sign-in page or copy the sign-in link.',
   打开登录页: 'Open sign-in page',
@@ -625,11 +626,9 @@ module.exports = {
   '请使用文件选择窗口打开项目。': 'Use the file picker to open a project.',
   '文档已保存；来源记录暂不可用：': 'The document is saved, but activity records are unavailable: ',
   '名称无效。': 'Invalid name.',
-  '请输入有效的 Markdown 文件名。': 'Enter a valid Markdown file name.',
   '只能把单个文件移入回收站。': 'Only individual files can be moved to Trash.',
   '无效的链接。': 'Invalid link.',
   '不支持的链接。': 'Unsupported link.',
-  '此链接不是 Markdown 文档。': 'This link does not point to a Markdown document.',
   '目标文件在另存为期间被修改，请重试。':
     'The destination file changed while saving. Please try again.',
   '图片过大。': 'The image is too large.',
@@ -851,9 +850,6 @@ module.exports = {
     'This folder is responding slowly. Refresh the document list in a moment.',
   '已取消文档目录读取。': 'Document loading cancelled.',
   '只允许打开 Markdown 或文本文件。': 'Only Markdown and text files can be opened.',
-  '只允许写入 Markdown 或文本文件。': 'Only Markdown and text files can be written.',
-  '只能把 Markdown 或文本文件移入回收站。': 'Only Markdown and text files can be moved to Trash.',
-  '只能重命名 Markdown 或文本文件。': 'Only Markdown and text files can be renamed.',
   '文件尚未下载到本机，已跳过本轮处理。':
     'This file has not been downloaded yet, so it was skipped this round.',
   '一侧的内容变为空，请确认要保留哪个版本。':
@@ -895,7 +891,6 @@ module.exports = {
     'Choose a specific project folder. A disk root or your whole home folder cannot be added to the library.',
   '此项目已不在文档库中。': 'This project is no longer in the library.',
   '此文件不属于已打开过的项目。': 'This file does not belong to a project you have opened.',
-  '请选择 Markdown 或文本文件。': 'Choose a Markdown or text file.',
   '已取消查找。': 'Search canceled.',
   '查找内容过长。': 'The search text is too long.',
   '文件名查找参数无效。': 'Invalid filename search request.',
@@ -1197,8 +1192,6 @@ module.exports = {
     'Click the content to edit it before inserting or formatting.',
   '选区已变化，请重新选择文字。': 'The selection has changed. Select the text again.',
   '文档已变化，请重新生成修改建议。': 'The document has changed. Generate a new suggestion.',
-  '登录地址无效，请更新 Codex CLI 后重试。':
-    'The sign-in address is invalid. Update Codex CLI and try again.',
   '请登录 ChatGPT，使用你的订阅额度。': 'Sign in with ChatGPT to use your plan.',
   '请在浏览器完成登录，完成后会自动连接。':
     'Finish signing in in your browser. Folio will connect automatically.',
@@ -1242,7 +1235,6 @@ module.exports = {
   重新打开登录: 'Reopen sign-in',
   '登录 ChatGPT': 'Sign in with ChatGPT',
   重新连接: 'Reconnect',
-  '连接 Codex': 'Connect Codex',
   取消登录: 'Cancel sign-in',
   查看安装方法: 'Installation guide',
   围绕这份文档: 'WITH THIS DOCUMENT',
@@ -1326,10 +1318,7 @@ module.exports = {
   '兼容 API': 'Compatible API',
   'OpenAI 兼容格式': 'OpenAI-compatible format',
   'ChatGPT 订阅': 'ChatGPT subscription',
-  '在官方页面登录，使用账号提供的 Codex 额度。':
-    'Sign in on the official page to use the Codex access included with your account.',
   重新检查连接: 'Check connection again',
-  '登录或连接 ChatGPT': 'Sign in or connect ChatGPT',
   '连接支持 Chat Completions 的服务，使用该服务的 API 额度。':
     'Connect a service that supports Chat Completions and use its API allowance.',
   'API 基础地址': 'API base URL',
@@ -1390,4 +1379,193 @@ module.exports = {
   复制引用: 'Copy references',
   插入原文档末尾: 'Append to original document',
   '忽略引用，保留图片文件': 'Dismiss references and keep image files',
+  '只允许打开支持的文本格式（Markdown、JSON、JSONL、CSV、TSV、TXT、LOG）。':
+    'Open a supported text format: Markdown, JSON, JSONL, CSV, TSV, TXT or LOG.',
+  '只允许写入支持的文本格式。': 'Only supported text formats can be saved.',
+  '只能重命名支持的文本文件。': 'Only supported text files can be renamed.',
+  '请选择支持的文本文件。': 'Choose a supported text file.',
+  '只能把支持的文本文件移入回收站。': 'Only supported text files can be moved to Trash.',
+  '此链接不是支持的文本文件。': 'This link does not point to a supported text file.',
+  '请输入支持的文本文件名。': 'Enter a supported text filename.',
+  文本编辑器: 'Text editor',
+  '此格式使用原文编辑，请切换到源码。': 'Edit this format in source view.',
+  '导出和发布目前支持 Markdown 文档。':
+    'Export and publishing currently support Markdown documents.',
+  纯文本: 'Plain text',
+  结构化数据: 'Structured data',
+  预览: 'Preview',
+  折叠字段: 'Collapse field',
+  展开字段: 'Expand field',
+  展开全文: 'Show full text',
+  '再显示 50 项': 'Show 50 more',
+  '内容超过结构预览上限（400 万字符），请使用源码模式。':
+    'This file exceeds the structured preview limit of 4 million characters. Use source view.',
+  '结构过深或条目过多，请使用源码模式查看完整内容。':
+    'This structure is too deep or has too many entries. Use source view for the full content.',
+  '预览处理超时，请使用源码模式或重试。':
+    'Preview processing timed out. Use source view or try again.',
+  '格式暂不完整，请在源码中修正。原文保持不变。':
+    'The format is incomplete or invalid. Check the source; your original text is unchanged.',
+  数据预览: 'Data preview',
+  数据展示方式: 'Data views',
+  结构: 'Structure',
+  查找字段或内容: 'Find fields or values',
+  '正在整理数据…': 'Preparing data…',
+  暂时无法展示结构: 'Structure preview unavailable',
+  查看源码: 'View source',
+  '按原文顺序展示，预览不会改写文件。':
+    'Source order is preserved. Preview does not rewrite the file.',
+  '{count} 条记录': '{count} {count|record|records}',
+  '{count} 条记录需要检查': '{count} {count|record needs|records need} attention',
+  '已达到预览上限，请在源码中查看其余内容。':
+    'Preview limit reached. View the remaining content in source.',
+  没有匹配的内容: 'No matching content',
+  '列 {number}': 'Column {number}',
+  '查看记录 {number}': 'View record {number}',
+  '这一行不是有效的 JSON，点击查看源码。': 'Invalid JSON on this line. View source to inspect it.',
+  '记录 {number}': 'Record {number}',
+  '此行列数与表头不一致。': 'This row has a different number of columns from the header.',
+  '每页最多 50 条 · 最多展示 20 列': 'Up to 50 rows per page · 20 columns in table view',
+  记录详情: 'Record details',
+  '已取消数据读取。': 'Data reading canceled.',
+  '数据读取请求无效。': 'Invalid data read request.',
+  '上一次数据读取仍在结束，请稍后重试。':
+    'The previous read is still finishing. Try again shortly.',
+  '数据读取超时，请重试或缩小查找范围。':
+    'Data reading timed out. Try again or narrow the search range.',
+  '数据读取线程已退出，请重试。': 'The data reader stopped. Try again.',
+  '文件已变化，请刷新后继续浏览。': 'The file changed. Refresh before continuing.',
+  '暂时无法读取这段数据，请刷新或重试。':
+    'This data range could not be read. Refresh or try again.',
+  '大文件以只读方式浏览，不会保存或发送全文。':
+    'Large files are read-only. Full contents are not saved or sent.',
+  '大文件 · 按需读取 · 只读': 'Large file · On-demand reading · Read-only',
+  '搜索整个文件（区分大小写）': 'Search the file (case-sensitive)',
+  字节位置: 'Byte offset',
+  跳转: 'Go',
+  '已读取 {start}–{end} 字节；行号仅对应当前片段。':
+    'Bytes {start}–{end}; line numbers refer to this range only.',
+  '当前位置包含不完整记录，已按原文片段展示。':
+    'This range contains an incomplete record and is shown as a source fragment.',
+  '正在按需读取…': 'Reading this range…',
+  '已到文件末尾。': 'End of file.',
+  '本段未找到匹配，可继续查找。': 'No match in this range. Continue searching.',
+  '未加载全文，不自动扫描或建立全文件索引。':
+    'Full contents are not loaded. No automatic full-file scan or index.',
+  '搜索按 8 MiB 分段推进，可随时取消；五分钟后暂停。':
+    'Search proceeds in 8 MiB chunks. Cancel anytime; it pauses after five minutes.',
+  '查找已暂停，可继续查找或缩小范围。': 'Search paused. Continue searching or narrow the range.',
+  查找: 'Find',
+  收起: 'Collapse',
+  刷新: 'Refresh',
+  '展开 {count} 个字段': 'Expand {count} fields',
+  '再显示 12 项': 'Show 12 more',
+  '来源与其他字段（{count}）': 'Sources and other fields ({count})',
+  全部字段: 'All fields',
+  对话记录: 'Conversation',
+  执行轨迹: 'Execution trace',
+  步骤记录: 'Step-by-step record',
+  题目与答案: 'Question and answer',
+  记录内容: 'Record',
+  '每页最多 50 条': 'Up to 50 records per page',
+  '磁盘文件已超过编辑上限，你的草稿仍保留。请先另存草稿，再重新打开原文件。':
+    'The file now exceeds the editing limit. Your draft is preserved. Save it as a separate file, then reopen the original.',
+  '大文件已变化，可刷新数据视图；当前片段仍保留。':
+    'The large file changed. Refresh the data view; the current range is preserved.',
+  规整源码: 'Pretty source',
+  '规整源码（只读）': 'Pretty source (read-only)',
+  '只读规整展示 · 行号对应原始记录': 'Read-only view · Line numbers identify original records',
+  '只读规整展示 · 不改写原文': 'Read-only view · Original source is unchanged',
+  全部折叠: 'Collapse all',
+  全部展开: 'Expand all',
+  '正在规整源码…': 'Preparing pretty source…',
+  '规整源码暂不可用，请切换到原始源码查看。':
+    'Pretty source is unavailable. Switch to the original source.',
+  '规整展示超过上限或格式不完整，请查看原始源码。':
+    'Pretty source exceeds the display limit or is incomplete. View the original source.',
+  '尚未授权使用 ChatGPT 订阅额度，请在设置中重新授权。':
+    'ChatGPT plan usage is not authorized. Authorize it again in settings.',
+  '请先停止当前回复或取消登录，再切换账号。':
+    'Stop the current response or cancel sign-in before switching accounts.',
+  '已在本机退出；远端撤销尚未确认，请在 ChatGPT 设置中断开此应用。':
+    'Signed out locally. Remote revocation was not confirmed; disconnect this app in ChatGPT settings.',
+  '系统安全存储不可用，暂时无法读取 ChatGPT 登录信息。':
+    'System secure storage is unavailable. ChatGPT credentials cannot be read.',
+  'ChatGPT 登录信息无法读取，请重新登录。': 'ChatGPT credentials could not be read. Sign in again.',
+  '系统安全存储不可用，暂时无法保存 ChatGPT 登录信息。':
+    'System secure storage is unavailable. ChatGPT credentials cannot be saved.',
+  '请先完成或取消当前登录，再切换账号。': 'Complete or cancel sign-in before switching accounts.',
+  'ChatGPT 账号记录无效，请重新登录。': 'The ChatGPT account record is invalid. Sign in again.',
+  'ChatGPT 服务返回无效，请稍后重试。': 'ChatGPT returned an invalid response. Try again later.',
+  'ChatGPT 授权已失效，请重新登录。': 'ChatGPT authorization has expired. Sign in again.',
+  'ChatGPT 服务暂不可用，请稍后重试。': 'ChatGPT is temporarily unavailable. Try again later.',
+  'ChatGPT 身份校验失败，请重新登录。': 'ChatGPT identity verification failed. Sign in again.',
+  'ChatGPT 授权回应不完整，请重新登录。':
+    'ChatGPT returned an incomplete authorization response. Sign in again.',
+  'ChatGPT 登录已超时，请重试。': 'ChatGPT sign-in timed out. Try again.',
+  'ChatGPT 账号记录已达上限，请先移除不用的账号。':
+    'The ChatGPT account limit has been reached. Remove an unused account first.',
+  'ChatGPT 账号与原授权不一致，请添加其他账号。':
+    'This ChatGPT identity differs from the original authorization. Add it as another account.',
+  'ChatGPT 登录失败，请重试。': 'ChatGPT sign-in failed. Try again.',
+  '请先退出这个 ChatGPT 账号，再移除记录。':
+    'Sign out of this ChatGPT account before removing its record.',
+  'ChatGPT 订阅用量已达限制，请在设置中管理额度。':
+    'ChatGPT plan usage has reached a limit. Manage usage in settings.',
+  '当前账号或工作区暂不支持 ChatGPT 订阅额度，请选择其他账号或使用兼容 API。':
+    'This account or workspace is not eligible for ChatGPT plan usage. Choose another account or use a compatible API.',
+  'ChatGPT 暂不支持这项模型能力，请更换模型或缩小请求范围。':
+    'ChatGPT does not support this capability for this request. Choose another model or reduce its scope.',
+  'ChatGPT 授权未被接受，请在设置中检查账号和授权。':
+    'ChatGPT did not accept the authorization. Check the account and permissions in settings.',
+  'ChatGPT 拒绝了请求，请检查账号权限和服务可用地区。':
+    'ChatGPT denied the request. Check account permissions and service availability in your region.',
+  'ChatGPT 回复格式不完整，请重试。': 'ChatGPT returned an incomplete response format. Try again.',
+  'ChatGPT 回复过长，请缩小范围后重试。':
+    'The ChatGPT response is too long. Reduce the scope and try again.',
+  'ChatGPT 回复未完成，指令已保留，可以重试。':
+    'ChatGPT did not finish the response. Your instruction was kept; you can retry.',
+  '请先连接 ChatGPT。': 'Connect ChatGPT first.',
+  'ChatGPT 模型列表无效，请稍后重试。': 'The ChatGPT model list is invalid. Try again later.',
+  '当前 ChatGPT 账号没有可用模型，请检查订阅和授权。':
+    'No models are available for this ChatGPT account. Check your plan and authorization.',
+  '请先停止当前回复，再重试。': 'Stop the current response before trying again.',
+  'ChatGPT 暂不支持这项操作。': 'ChatGPT does not support this operation.',
+  'ChatGPT 请求内容无效，请重试。': 'The ChatGPT request content is invalid. Try again.',
+  'ChatGPT 上下文过长，请缩小范围后重试。':
+    'The ChatGPT context is too long. Reduce the scope and try again.',
+  'ChatGPT 响应超时，指令已保留，可以重试。':
+    'ChatGPT timed out. Your instruction was kept; you can retry.',
+  '使用 ChatGPT 登录': 'Continue with ChatGPT',
+  '使用 ChatGPT 订阅额度': 'Using ChatGPT plan',
+  管理额度: 'Manage usage',
+  '在浏览器中授权 Folio 使用你的 ChatGPT 订阅额度，无需安装 Codex CLI。':
+    'Authorize Folio in your browser to use your ChatGPT plan. No Codex CLI installation is needed.',
+  'ChatGPT 账号': 'ChatGPT account',
+  选择账号: 'Choose account',
+  '账号 {number}': 'Account {number}',
+  需要登录: 'Sign-in required',
+  移除账号记录: 'Remove account record',
+  添加其他账号: 'Add another account',
+  '订阅用量和应用授权由 ChatGPT 管理。': 'Manage plan usage and app access in ChatGPT.',
+  '退出 ChatGPT': 'Sign out of ChatGPT',
+  'LaTeX 轻量预览': 'LaTeX reading preview',
+  '选择段落旁的源码按钮可定位编辑。': 'Use a paragraph’s source button to locate and edit it.',
+  '预览处理超时，请切换到源码继续编辑。':
+    'The preview timed out. Switch to source to continue editing.',
+  '部分 LaTeX 语法以源码显示；不会执行命令或读取其他文件。':
+    'Some LaTeX syntax is shown as source. Commands are never executed and other files are not loaded.',
+  '预览已达到处理上限，请使用源码查看完整内容。':
+    'The preview reached its processing limit. View the complete content in source.',
+  '编辑第 {line} 行源码': 'Edit source at line {line}',
+  '已启用 ChatGPT 订阅额度': 'You’re using your ChatGPT plan',
+  'Folio 中符合条件的 Agent 请求会使用你的 ChatGPT 订阅额度。你可以随时管理用量或撤销授权。':
+    'Eligible Agent requests in Folio use your ChatGPT plan. You can manage usage or revoke access at any time.',
+  知道了: 'Got it',
+  'ChatGPT 登录地址无效，请重试。': 'The ChatGPT sign-in URL is invalid. Try again.',
+  '无法访问此路径，请检查文件权限。': 'This path is not accessible. Check its file permissions.',
+  允许访问文档: 'Allow document access',
+  '请重新选择要打开的文档或文件夹，向 macOS 授予访问权限。取消会保留当前文档。':
+    'Select the document or folder again to grant access through macOS. Canceling keeps your current documents.',
+  允许打开: 'Allow opening',
 };

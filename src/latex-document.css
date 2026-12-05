@@ -1,0 +1,184 @@
+.latex-scroll {
+  min-width: 0;
+}
+.latex-preview-note {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 28px;
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.latex-preview-note > span:first-child {
+  color: var(--text);
+}
+.latex-preview-note button {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.latex-preview-warning {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 12px 28px 0;
+}
+.latex-document {
+  padding-right: 58px;
+  padding-top: 26px;
+}
+.latex-block-preamble {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 20px;
+}
+.latex-block-preamble summary {
+  cursor: pointer;
+}
+.latex-block-preamble pre {
+  max-height: 280px;
+  overflow: auto;
+}
+.latex-block {
+  position: relative;
+  margin: 0;
+}
+.latex-block-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.latex-block-body > p {
+  white-space: normal;
+}
+.latex-source-link {
+  position: absolute;
+  right: -36px;
+  top: 3px;
+  padding: 5px;
+  opacity: 0;
+  color: var(--muted);
+  border-radius: 5px;
+}
+.latex-block:hover > .latex-source-link,
+.latex-block:focus-within > .latex-source-link {
+  opacity: 1;
+}
+.latex-source-link:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.latex-title {
+  text-align: center;
+  margin: 32px 0 42px;
+}
+.latex-document .latex-title h1 {
+  border: 0;
+  padding-bottom: 0;
+  margin-top: 0;
+}
+.latex-title p {
+  margin: 4px 0;
+  color: var(--muted);
+}
+.latex-abstract {
+  margin: 24px 36px;
+  font-size: 0.94em;
+}
+.latex-quote,
+.latex-quotation {
+  margin: 20px 28px;
+  border-left: 2px solid var(--border);
+  padding-left: 20px;
+}
+.latex-center,
+.latex-figure,
+.latex-figure figcaption {
+  text-align: center;
+}
+.latex-table {
+  overflow-x: auto;
+  margin: 18px 0;
+}
+.latex-table table {
+  width: auto;
+  margin: 0 auto;
+}
+.latex-align-l {
+  text-align: left;
+}
+.latex-align-c {
+  text-align: center;
+}
+.latex-align-r {
+  text-align: right;
+}
+.latex-reference {
+  color: var(--muted);
+}
+.latex-unsupported {
+  white-space: pre-wrap;
+  font-size: 0.85em;
+}
+.latex-block-body .math-preview {
+  display: block;
+  overflow-x: auto;
+  margin: 20px 0;
+  text-align: center;
+}
+.latex-asset img {
+  max-width: 100%;
+  height: auto;
+}
+.agent-plan-usage {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  margin: 8px 3px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.agent-plan-usage button {
+  color: var(--muted);
+  padding: 0;
+  font-size: inherit;
+}
+.agent-plan-usage button:hover {
+  color: var(--text);
+}
+.agent-account-picker {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 14px 0;
+}
+.agent-account-picker select {
+  max-width: 300px;
+}
+.chatgpt-plan-notice {
+  max-width: 430px;
+  padding: 28px;
+}
+.chatgpt-plan-dialog {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+.chatgpt-plan-dialog::backdrop {
+  background: transparent;
+}
+.chatgpt-plan-notice h2 {
+  font-size: 20px;
+  margin: 0 0 14px;
+}
+.chatgpt-plan-notice p {
+  color: var(--muted);
+  line-height: 1.7;
+}
+@media (hover: none) {
+  .latex-source-link {
+    opacity: 1;
+  }
+}

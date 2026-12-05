@@ -107,6 +107,10 @@ const demo: Bridge = {
   agentConnect: unavailable,
   agentAcquire: async () => ({ phase: 'idle', models: [] }),
   agentLogin: unavailable,
+  agentSelectAccount: unavailable,
+  agentSignOut: unavailable,
+  agentManageUsage: unavailable,
+  agentForgetAccount: unavailable,
   agentCancelLogin: unavailable,
   agentDisconnect: unavailable,
   agentRelease: async () => {},
@@ -219,6 +223,8 @@ const demo: Bridge = {
       .filter((n) => n.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
       .map(({ path, name }) => ({ path, name })),
   read: async (p) => snapshot(p),
+  readLargeText: unavailable,
+  cancelLargeText: async () => {},
   save: async (args) => {
     const current = args.path in contents ? snapshot(args.path) : null;
     if ((current?.hash ?? null) !== args.expectedHash) return { ok: false, conflict: current };
@@ -326,6 +332,9 @@ const writeMethods = new Set<keyof Bridge>([
   'agentSend',
   'agentConfigure',
   'agentLogin',
+  'agentSelectAccount',
+  'agentSignOut',
+  'agentForgetAccount',
   'agentClear',
   'agentResolve',
   'bootstrap',

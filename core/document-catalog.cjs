@@ -3,7 +3,11 @@ const { constants } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Worker } = require('node:worker_threads');
-const { markdown, within, documentAllowed } = require('./document-catalog-policy.cjs');
+const {
+  supportedText: markdown,
+  within,
+  browsableDocumentAllowed: documentAllowed,
+} = require('./document-catalog-policy.cjs');
 const LIMITS = Object.freeze({
   maxEntries: 10000,
   maxDirectoryEntries: 2000,
@@ -111,7 +115,7 @@ class DocumentCatalog {
     });
   }
   key(root, includeArchives) {
-    return digest(root + '\0' + includeArchives);
+    return digest('text-formats-v2\0' + root + '\0' + includeArchives);
   }
   valid(value, root, includeArchives) {
     return (

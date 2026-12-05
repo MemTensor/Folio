@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const usage =
-  'Usage: node scripts/verify-desktop.mjs [--dist DIRECTORY] [--scenario normal|lifecycle|home|first-run|table-edit|block-select|formula-preview|agent|all] [--language zh-CN|en] [--capture-dir DIRECTORY]';
+  'Usage: node scripts/verify-desktop.mjs [--dist DIRECTORY] [--scenario normal|data|lifecycle|home|first-run|table-edit|block-select|formula-preview|agent|all] [--language zh-CN|en] [--capture-dir DIRECTORY]';
 const options = {
   dist: path.join(root, 'dist'),
   scenario: 'normal',
@@ -25,6 +25,7 @@ for (let i = 0; i < args.length; i++) {
     flag === '--scenario' &&
     [
       'normal',
+      'data',
       'lifecycle',
       'home',
       'first-run',
@@ -51,6 +52,7 @@ const scenarios =
   options.scenario === 'all'
     ? [
         'normal',
+        'data',
         'lifecycle',
         'home',
         'first-run',

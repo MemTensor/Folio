@@ -157,6 +157,30 @@ export function receiveExternal(doc, event, options) {
     remote.hash === doc.pending?.hash
   )
     return { kind: 'ignore', doc };
+  if (remote.large || doc.file.large) {
+    // A range-reader descriptor deliberately has no full body. Never diff or
+    // merge its empty placeholder against unsaved human text.
+    if (isChanged(doc) || doc.restorePending || options.richEditing)
+      return {
+        kind: 'error',
+        doc,
+        error: '磁盘文件已超过编辑上限，你的草稿仍保留。请先另存草稿，再重新打开原文件。',
+      };
+    if (remote.large && doc.file.large)
+      return { kind: 'error', doc, error: '大文件已变化，可刷新数据视图；当前片段仍保留。' };
+    return {
+      kind: 'replace',
+      doc: {
+        ...doc,
+        file: remote,
+        content: remote.content,
+        revision: doc.revision + 1,
+        pending: undefined,
+        review: undefined,
+      },
+      cancelSave: true,
+    };
+  }
   if (remote.content === doc.content)
     return { kind: 'ack', doc: { ...doc, file: remote, pending: undefined }, flushDraft: true };
   if (remote.content === doc.file.content)
