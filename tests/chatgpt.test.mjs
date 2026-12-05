@@ -43,6 +43,136 @@ const replyEvents = (text) => [
   { type: 'response.completed', response: { status: 'completed' } },
 ];
 
+for (const outcome of ['format', 'quota'])
+  test(`document hints handle a ChatGPT ${outcome} rejection without changing account or model`, async (t) => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-direct-hints-'));
+    const requests = [],
+      records = [];
+    const diagnostics = { record: (event, value) => records.push({ event, ...value }) };
+    const auth = {
+      data: async () => {},
+      profile: async () => ({ email: 'fixture@example.invalid' }),
+      credentials: async () => ({ scopes: ['chatgpt.tokens.use.direct'] }),
+      access: async () => 'generated-token',
+      cancel: () => {},
+      callbacks: new Set(),
+    };
+    const client = new ChatGPTClient(dataDir, {
+      auth,
+      diagnostics,
+      fetchImpl: async (url, options) => {
+        if (url === RESOURCE + '/models')
+          return json({
+            models: [
+              {
+                slug: 'gpt-6-luna',
+                visibility: 'list',
+                supported_reasoning_levels: ['none', 'low'],
+              },
+            ],
+          });
+        assert.equal(url, RESOURCE + '/responses');
+        const request = JSON.parse(options.body);
+        requests.push(request);
+        if (outcome === 'quota')
+          return json(
+            {
+              error: {
+                code: 'subscription_sharing_usage_limit_exceeded',
+                message: 'PRIVATE_PROVIDER_DETAIL',
+              },
+            },
+            429,
+          );
+        if (request.text)
+          return json(
+            {
+              error: {
+                code: 'subscription_sharing_unsupported_capability',
+                param: 'text.format',
+                message: 'PRIVATE_PROVIDER_DETAIL',
+              },
+            },
+            400,
+          );
+        return stream(
+          ...replyEvents(
+            JSON.stringify({
+              summary: 'A generated scheduling example.',
+              hints: [
+                {
+                  label: 'Name the schedule',
+                  prompt: 'State which schedule was compared.',
+                  mode: 'edit',
+                },
+              ],
+            }),
+          ),
+        );
+      },
+    });
+    let done;
+    const completed = new Promise((resolve) => {
+      done = resolve;
+    });
+    const service = new AgentService({
+      dataDir,
+      client,
+      onEvent: ({ type, result }) => {
+        if (type === 'hints' && ['ready', 'unavailable'].includes(result.phase)) done(result);
+      },
+    });
+    t.after(async () => {
+      await service.close();
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 4 });
+    });
+    assert.equal((await service.connect()).phase, 'ready');
+    await service.suggestions({
+      requestId: 'fixture-hints',
+      path: path.join(dataDir, 'Generated.md'),
+      content: '# Generated schedule comparison',
+      scope: 'document',
+      language: 'English',
+    });
+    const result = await completed;
+    assert.equal(service.status().phase, 'ready');
+    assert(
+      requests.every(
+        ({ model, store, stream }) => model === 'gpt-6-luna' && store === false && stream === true,
+      ),
+    );
+    assert.doesNotMatch(
+      JSON.stringify({ result, records }),
+      /PRIVATE_PROVIDER_DETAIL|Generated schedule comparison|generated-token/,
+    );
+    if (outcome === 'quota') {
+      assert.equal(result.phase, 'unavailable');
+      assert.match(result.message, /管理额度/);
+      assert.equal(requests.length, 1);
+      assert(
+        records.some(
+          (row) =>
+            row.operation === 'agent-hints' && row.httpStatus === 429 && row.code === 'AGENT_USAGE',
+        ),
+      );
+    } else {
+      assert.equal(result.phase, 'ready');
+      assert.equal(result.hints[0].label, 'Name the schedule');
+      assert.equal(requests.length, 2);
+      assert.equal(requests[0].text.format.type, 'json_schema');
+      assert.equal(requests[1].text, undefined);
+      assert.match(requests[1].instructions, /"summary".*"hints"/);
+      assert(
+        records.some(
+          (row) =>
+            row.operation === 'agent-hints' &&
+            row.httpStatus === 400 &&
+            row.code === 'AGENT_CHATGPT_FORMAT',
+        ),
+      );
+    }
+  });
+
 test('model discovery accepts a bounded large catalog and returns only picker fields', async () => {
   const client = new ChatGPTClient('/generated/unused', {
     auth: { data: async () => {}, access: async () => 'generated-token' },
@@ -372,6 +502,49 @@ test('Responses requires a completed terminal event; rejects partial and late qu
   );
 });
 
+test('a mislabeled Responses stream still requires a completed terminal event', async () => {
+  const mislabeled = (...events) =>
+    new Response(events.map((event) => `data: ${JSON.stringify(event)}\r\n\r\n`).join(''), {
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+  assert.equal(
+    await responseStream(mislabeled(...replyEvents('Generated reply')), () => {}),
+    'Generated reply',
+  );
+  await assert.rejects(
+    responseStream(mislabeled({ type: 'response.output_text.delta', delta: 'partial' }), () => {}),
+    /未完成/,
+  );
+});
+
+test('Responses identifies structured HTTP 200 errors and rejects HTML and empty bodies without exposing them', async () => {
+  await assert.rejects(
+    responseStream(
+      json({
+        error: {
+          code: 'subscription_sharing_usage_limit_exceeded',
+          message: 'PRIVATE_RESPONSE_DETAIL',
+        },
+      }),
+      () => assert.fail('error responses should never emit content'),
+    ),
+    (error) => error.code === 'AGENT_USAGE' && !error.message.includes('PRIVATE_RESPONSE_DETAIL'),
+  );
+  await assert.rejects(
+    responseStream(
+      new Response('<html>PRIVATE_RESPONSE_DETAIL</html>', {
+        headers: { 'content-type': 'text/html' },
+      }),
+      () => assert.fail('HTML should never emit content'),
+    ),
+    (error) => /网页/.test(error.message) && !error.message.includes('PRIVATE_RESPONSE_DETAIL'),
+  );
+  await assert.rejects(
+    responseStream(new Response(null, { status: 204 }), () => {}),
+    /空响应/,
+  );
+});
+
 test('direct ChatGPT adapter preserves tools, image previews and bounded model repair without a CLI', async (t) => {
   const s = await setup(t),
     first = await s.login();
@@ -412,6 +585,7 @@ test('direct ChatGPT adapter preserves tools, image previews and bounded model r
         });
       assert.equal(url, RESOURCE + '/responses');
       assert.equal(options.headers.Authorization, 'Bearer fixture-access');
+      assert.equal(options.headers.Accept, 'text/event-stream');
       const body = JSON.parse(options.body);
       requests.push(body);
       assert.equal(body.store, false);
@@ -420,7 +594,9 @@ test('direct ChatGPT adapter preserves tools, image previews and bounded model r
       assert(
         !body.previous_response_id && !body.tools && !body.background && !body.max_output_tokens,
       );
-      return stream(...replyEvents(outputs.shift()));
+      const response = stream(...replyEvents(outputs.shift()));
+      response.headers.delete('content-type'); // The real subscription endpoint omitted it.
+      return response;
     },
   });
   let done;
@@ -438,27 +614,30 @@ test('direct ChatGPT adapter preserves tools, image previews and bounded model r
         done(event.session);
     },
   });
-  t.after(() => service.close());
-  assert.equal((await service.connect()).phase, 'ready');
-  await service.send({
-    root: s.directory,
-    path: path.join(s.directory, 'generated.md'),
-    content: 'Original.',
-    instruction: 'Fix this',
-    mode: 'auto',
-    references: [],
-    effort: 'medium',
-  });
-  const session = await Promise.race([
-    completed,
-    new Promise((_, reject) => {
-      const timer = setTimeout(() => reject(Error('No completed proposal')), 3000);
-      timer.unref();
-    }),
-  ]);
-  assert.equal(session.messages.at(-1).edits[0].after, 'Better.');
-  assert.equal(requests.length, 3);
-  assert(requests[1].input.at(-1).content.some((item) => item.type === 'input_image'));
-  assert.match(JSON.stringify(requests[2].input), /repair-document-response|NOT PRESENT/);
-  assert(!client.child);
+  try {
+    assert.equal((await service.connect()).phase, 'ready');
+    await service.send({
+      root: s.directory,
+      path: path.join(s.directory, 'generated.md'),
+      content: 'Original.',
+      instruction: 'Fix this',
+      mode: 'auto',
+      references: [],
+      effort: 'medium',
+    });
+    const session = await Promise.race([
+      completed,
+      new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(Error('No completed proposal')), 3000);
+        timer.unref();
+      }),
+    ]);
+    assert.equal(session.messages.at(-1).edits[0].after, 'Better.');
+    assert.equal(requests.length, 3);
+    assert(requests[1].input.at(-1).content.some((item) => item.type === 'input_image'));
+    assert.match(JSON.stringify(requests[2].input), /repair-document-response|NOT PRESENT/);
+    assert(!client.child);
+  } finally {
+    await service.close();
+  }
 });

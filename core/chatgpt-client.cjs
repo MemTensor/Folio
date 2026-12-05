@@ -6,24 +6,70 @@ const fail = (message, code = 'AGENT_CHATGPT') =>
   Object.assign(Error(message), { code, public: true });
 const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const MODEL_CATALOG_BYTES = 8 * 1024 * 1024;
+function responseKind(response) {
+  const type = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+  switch (type) {
+    case 'text/event-stream':
+      return 'event-stream';
+    case 'application/json':
+      return 'json';
+    case 'text/html':
+      return 'html';
+    case 'text/plain':
+      return 'plain';
+    case 'application/octet-stream':
+      return 'binary';
+    case '':
+      return 'unlabeled';
+    default:
+      return 'other';
+  }
+}
 function responseError(status, value) {
   const code = value?.error?.code || value?.code;
+  const parameter = value?.error?.param ?? value?.param;
   if (code === 'subscription_sharing_usage_limit_exceeded' || status === 429)
     return fail('ChatGPT 订阅用量已达限制，请在设置中管理额度。', 'AGENT_USAGE');
+  if (code === 'subscription_sharing_usage_unavailable')
+    return fail('当前订阅额度暂不可用，请稍后重试或检查 ChatGPT 的使用额度。', 'AGENT_USAGE');
   if (code === 'subscription_sharing_user_not_eligible')
     return fail('当前账号或工作区暂不支持 ChatGPT 订阅额度，请选择其他账号或使用兼容 API。');
   if (code === 'subscription_sharing_unsupported_capability')
-    return fail('ChatGPT 暂不支持这项模型能力，请更换模型或缩小请求范围。');
-  if (status === 401) return fail('ChatGPT 授权未被接受，请在设置中检查账号和授权。');
-  if (status === 403) return fail('ChatGPT 拒绝了请求，请检查账号权限和服务可用地区。');
-  return fail('ChatGPT 服务暂不可用，请稍后重试。');
+    return fail(
+      'ChatGPT 暂不支持这项模型能力，请更换模型或缩小请求范围。',
+      ['text', 'text.format', 'text.format.type', 'text.format.schema'].includes(parameter)
+        ? 'AGENT_CHATGPT_FORMAT'
+        : 'AGENT_CHATGPT_CAPABILITY',
+    );
+  if (status === 401) return fail('ChatGPT 授权未被接受，请在设置中检查账号和授权。', 'AGENT_AUTH');
+  if (status === 403)
+    return fail('ChatGPT 拒绝了请求，请检查账号权限和服务可用地区。', 'AGENT_CHATGPT_PERMISSION');
+  return fail(
+    'ChatGPT 服务暂不可用，请稍后重试。',
+    status === 400 ? 'AGENT_CHATGPT_REQUEST' : 'AGENT_CHATGPT_SERVICE',
+  );
 }
 async function responseStream(response, onEvent) {
-  if (!/text\/event-stream/i.test(response.headers.get('content-type') || ''))
-    throw fail('ChatGPT 回复格式不完整，请重试。');
-  const reader = response.body?.getReader(),
+  const kind = responseKind(response);
+  if (!response.body) throw fail('ChatGPT 返回空响应，请稍后重试。', 'AGENT_RESPONSE_FORMAT');
+  if (kind === 'json') {
+    let value;
+    try {
+      value = JSON.parse(await boundedText(response, 256 * 1024));
+    } catch {}
+    if (value?.error) throw responseError(response.status, value);
+    throw fail('ChatGPT 回复格式不完整，请重试。', 'AGENT_RESPONSE_FORMAT');
+  }
+  if (!['event-stream', 'unlabeled', 'plain', 'binary'].includes(kind)) {
+    await response.body.cancel().catch(() => {});
+    if (kind === 'html')
+      throw fail('ChatGPT 请求收到了网页，请检查网络后重试。', 'AGENT_RESPONSE_FORMAT');
+    throw fail('ChatGPT 回复格式不完整，请重试。', 'AGENT_RESPONSE_FORMAT');
+  }
+  // Direct requests can return SSE with no Content-Type. The event format and
+  // successful terminal event are required even when the header is absent.
+  const reader = response.body.getReader(),
     decoder = new TextDecoder();
-  if (!reader) throw fail('ChatGPT 回复格式不完整，请重试。');
   let buffer = '',
     bytes = 0,
     completed = false,
@@ -45,7 +91,14 @@ async function responseStream(response, onEvent) {
           .map((line) => line.slice(5).trimStart())
           .join('\n');
         if (!data || data === '[DONE]') continue;
-        const event = JSON.parse(data);
+        let event;
+        try {
+          event = JSON.parse(data);
+        } catch {
+          throw fail('ChatGPT 回复格式不完整，请重试。', 'AGENT_RESPONSE_FORMAT');
+        }
+        if (typeof event?.type !== 'string')
+          throw fail('ChatGPT 回复格式不完整，请重试。', 'AGENT_RESPONSE_FORMAT');
         onEvent(event);
         if (event.type === 'response.output_text.delta') {
           text += event.delta || '';
@@ -54,10 +107,10 @@ async function responseStream(response, onEvent) {
         if (event.type === 'response.failed' || event.type === 'error')
           throw responseError(null, event.response || event);
         if (event.type === 'response.incomplete')
-          throw fail('ChatGPT 回复未完成，指令已保留，可以重试。');
+          throw fail('ChatGPT 回复未完成，指令已保留，可以重试。', 'AGENT_CHATGPT_INCOMPLETE');
         if (event.type === 'response.completed') {
           if (event.response?.status && event.response.status !== 'completed')
-            throw fail('ChatGPT 回复未完成，指令已保留，可以重试。');
+            throw fail('ChatGPT 回复未完成，指令已保留，可以重试。', 'AGENT_CHATGPT_INCOMPLETE');
           // A text-less final event is legal only when its output contains text.
           if (!text)
             text = (event.response?.output || [])
@@ -71,8 +124,9 @@ async function responseStream(response, onEvent) {
       }
       if (done) break;
     }
+    if (bytes === 0) throw fail('ChatGPT 返回空响应，请稍后重试。', 'AGENT_RESPONSE_FORMAT');
     if (!completed || buffer.trim() || !text.trim() || text.length > 240000)
-      throw fail('ChatGPT 回复未完成，指令已保留，可以重试。');
+      throw fail('ChatGPT 回复未完成，指令已保留，可以重试。', 'AGENT_CHATGPT_INCOMPLETE');
     return text;
   } finally {
     await reader.cancel().catch(() => {});
@@ -234,9 +288,21 @@ class ChatGPTClient extends EventEmitter {
     this.controllers.set(threadId, controller);
     const emit = (method, fields) =>
       this.emit('notification', method, { threadId, turnId, ...fields });
+    const isHint = params.purpose === 'document-hints';
     let timer,
       timedOut = false,
-      lastTouch = 0;
+      lastTouch = 0,
+      httpStatus,
+      responseType;
+    const recordFailure = (code) =>
+      this.diagnostics?.record('agent-turn', {
+        provider: 'chatgpt',
+        operation: isHint ? 'agent-hints' : 'agent-send',
+        stage: 'failed',
+        code,
+        httpStatus,
+        responseType,
+      });
     const touch = (force = false) => {
       if (!force && Date.now() - lastTouch < 1000) return;
       lastTouch = Date.now();
@@ -270,18 +336,43 @@ class ChatGPTClient extends EventEmitter {
       const token = await this.auth.access();
       if (controller.signal.aborted) throw Error('stopped');
       emit('turn/started', { turn: { id: turnId } });
-      const response = await this.fetchImpl(RESOURCE + '/responses', {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: thread.model,
-          instructions: thread.instructions,
-          input,
-          store: false,
-          stream: true,
-          ...(params.effort ? { reasoning: { effort: params.effort } } : {}),
+      const send = (body) =>
+        this.fetchImpl(RESOURCE + '/responses', {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            Accept: 'text/event-stream',
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + token,
+          },
+          signal: controller.signal,
+          body: JSON.stringify(body),
+        });
+      const base = {
+        model: thread.model,
+        instructions: thread.instructions,
+        input,
+        store: false,
+        stream: true,
+        ...(params.effort ? { reasoning: { effort: params.effort } } : {}),
+      };
+      const getResponse = async (body) => {
+        httpStatus = undefined;
+        responseType = undefined;
+        const response = await send(body);
+        httpStatus = response.status;
+        responseType = responseKind(response);
+        if (response.ok) return response;
+        let problem;
+        try {
+          problem = JSON.parse(await boundedText(response, 256 * 1024));
+        } catch {}
+        throw responseError(response.status, problem);
+      };
+      let response;
+      try {
+        response = await getResponse({
+          ...base,
           text: {
             format: {
               type: 'json_schema',
@@ -290,14 +381,22 @@ class ChatGPTClient extends EventEmitter {
               schema: params.outputSchema,
             },
           },
-        }),
-      });
-      if (!response.ok) {
-        let body;
-        try {
-          body = JSON.parse(await boundedText(response));
-        } catch {}
-        throw responseError(response.status, body);
+        });
+      } catch (error) {
+        // Only a rejection before streaming can retry. Keep the same model and
+        // validate the plain JSON result through the normal suggestion path.
+        if (
+          !isHint ||
+          error.code !== 'AGENT_CHATGPT_FORMAT' ||
+          httpStatus !== 400 ||
+          controller.signal.aborted
+        )
+          throw error;
+        recordFailure(error.code);
+        response = await getResponse({
+          ...base,
+          instructions: `${base.instructions}\nReturn a single JSON object with this schema: ${JSON.stringify(params.outputSchema)}`,
+        });
       }
       const text = await responseStream(response, (event) => {
         touch();
@@ -310,21 +409,21 @@ class ChatGPTClient extends EventEmitter {
       emit('item/completed', { item: { type: 'agentMessage', text } });
       emit('turn/completed', { turn: { id: turnId, status: 'completed' } });
     } catch (error) {
-      this.diagnostics?.record('agent-turn', {
-        provider: 'chatgpt',
-        stage: 'failed',
-        code: error.code,
-      });
+      if (!controller.signal.aborted || timedOut)
+        recordFailure(timedOut ? 'ETIMEDOUT' : error.code);
       emit('turn/completed', {
         turn: {
           id: turnId,
           status: controller.signal.aborted && !timedOut ? 'interrupted' : 'failed',
           error: {
-            publicMessage: timedOut
-              ? 'ChatGPT 响应超时，指令已保留，可以重试。'
-              : error.public
-                ? error.message
-                : 'ChatGPT 服务暂不可用，请稍后重试。',
+            publicMessage:
+              isHint && (timedOut || error.code === 'AGENT_CHATGPT_INCOMPLETE')
+                ? '文档建议生成未完成，请重试。'
+                : timedOut
+                  ? 'ChatGPT 响应超时，指令已保留，可以重试。'
+                  : error.public
+                    ? error.message
+                    : 'ChatGPT 服务暂不可用，请稍后重试。',
           },
         },
       });

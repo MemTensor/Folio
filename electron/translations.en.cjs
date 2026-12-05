@@ -1,4 +1,8 @@
 module.exports = {
+  'ChatGPT 返回空响应，请稍后重试。': 'ChatGPT returned an empty response. Try again later.',
+  'ChatGPT 请求收到了网页，请检查网络后重试。':
+    'The ChatGPT request returned a web page. Check your connection and try again.',
+  '文档建议生成未完成，请重试。': 'Document suggestions did not finish. Try again.',
   'ChatGPT 模型列表过大，暂时无法加载。请稍后重试。':
     'The ChatGPT model list is too large to load. Try again later.',
   重试连接: 'Retry connection',

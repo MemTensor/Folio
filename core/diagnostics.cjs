@@ -56,6 +56,12 @@ const CODES = new Set([
   'AGENT_AUTH',
   'AGENT_AUTH_EXPIRED',
   'AGENT_CHATGPT',
+  'AGENT_CHATGPT_FORMAT',
+  'AGENT_CHATGPT_CAPABILITY',
+  'AGENT_CHATGPT_REQUEST',
+  'AGENT_CHATGPT_PERMISSION',
+  'AGENT_CHATGPT_SERVICE',
+  'AGENT_CHATGPT_INCOMPLETE',
   'AGENT_CATALOG',
   'AGENT_USAGE',
   'AGENT_EDIT_MISSING',
@@ -97,6 +103,15 @@ const STAGES = new Set([
   'interrupted',
 ]);
 const REASONS = new Set(['node-missing', 'incompatible', 'browser-open-failed', 'unknown']);
+const RESPONSE_TYPES = new Set([
+  'event-stream',
+  'unlabeled',
+  'plain',
+  'binary',
+  'json',
+  'html',
+  'other',
+]);
 const SOURCES = new Set(['native', 'npm-platform', 'npm-legacy']);
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,6})?$/;
 function safeEvent(event, input = {}, timestamp = new Date().toISOString()) {
@@ -107,9 +122,12 @@ function safeEvent(event, input = {}, timestamp = new Date().toISOString()) {
     stage: STAGES,
     reason: REASONS,
     runtimeSource: SOURCES,
+    responseType: RESPONSE_TYPES,
   }))
     if (set.has(input[key])) value[key] = input[key];
   if (typeof input.code === 'string') value.code = CODES.has(input.code) ? input.code : 'UNKNOWN';
+  if (Number.isInteger(input.httpStatus) && input.httpStatus >= 100 && input.httpStatus <= 599)
+    value.httpStatus = input.httpStatus;
   for (const key of ['appVersion', 'runtimeVersion', 'osVersion'])
     if (typeof input[key] === 'string' && VERSION.test(input[key])) value[key] = input[key];
   if (['darwin', 'linux', 'win32'].includes(input.platform)) value.platform = input.platform;
